@@ -15,10 +15,9 @@ npm-debug.*
 yarn-debug.*
 yarn-error.*
 
-# Backend / tests / scripts (not needed in mobile APK bundle)
+# Backend / tests (not needed in mobile APK bundle; scripts/ needed for postinstall)
 functions/
 tests/
-scripts/
 firebase.json.whatsapp-backup
 
 # Local environment & private secrets
