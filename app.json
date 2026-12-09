@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "AdvocateCaseHub",
+    "slug": "advocatecasehub-mobile",
+    "extra": {
+      "eas": {
+        "projectId": "4cbc1216-f2f5-4b26-a624-bbf1bed6b399"
+      },
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      }
+    },
+    "owner": "hari9110"
+  }
+}

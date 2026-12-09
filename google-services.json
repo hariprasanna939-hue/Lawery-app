@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1013234957592",
+    "project_id": "advocatecase-614f9",
+    "storage_bucket": "advocatecase-614f9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1013234957592:android:59e89c64d70e06da21326d",
+        "android_client_info": {
+          "package_name": "in.advocatecasehub.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBQmGvvuzf2HzkQxkKP67dTVQT87DjM8KI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

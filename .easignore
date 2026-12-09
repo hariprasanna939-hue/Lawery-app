@@ -1,0 +1,38 @@
+# Dependencies & caches
+node_modules/
+.npm-cache/
+.expo/
+dist/
+web-build/
+.metro-health-check*
+
+# Version control & editor
+.git/
+.DS_Store
+*.tsbuildinfo
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# Backend / tests / scripts (not needed in mobile APK bundle)
+functions/
+tests/
+scripts/
+firebase.json.whatsapp-backup
+
+# Local environment & private secrets
+.env*.local
+.secret.local
+.secret.*
+*.local
+*.pem
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Generated native folders (managed by EAS prebuild)
+/ios
+/android

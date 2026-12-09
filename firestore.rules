@@ -1,0 +1,371 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: userId (Auth UID)
+// Fields:
+//   - id / uid: string (required) - Firebase Auth UID
+//   - name / displayName: string (optional) - User's full name
+//   - email: string (required) - Valid email address
+//   - phone: string (optional) - Contact phone number
+//   - role: string (optional) - 'partner' | 'associate' | 'paralegal'
+//   - firm / firmName: string (optional) - Law firm affiliation
+//   - avatarUrl / photoURL: string (optional) - Profile picture URL
+//   - preferences: map (optional) - Notification and app preferences
+//   - createdAt: timestamp / string (optional) - Document creation time
+//   - updatedAt: timestamp / string (optional) - Last modification time
+//
+// Collection: cases
+// Document ID: caseId
+// Fields:
+//   - userId: string (optional) - Multi-tenant isolation key (Auth UID)
+//   - createdBy: string (optional) - Creator Auth UID
+//   - caseNumber: string (required) - Case registration / docket number
+//   - title: string (required) - Case title / proceeding name
+//   - type / caseType: string (required) - Practice area / proceeding type
+//   - court / courtName: string (required) - Court jurisdiction name
+//   - courtHall: string (optional) - Court hall / room number
+//   - judge: string (optional) - Presiding judge name
+//   - status: string (optional) - 'active' | 'pending' | 'disposed' | 'archived'
+//   - priority: string (optional) - 'Regular' | 'High' | 'Urgent'
+//   - nextHearingDate: string (optional) - Scheduled date
+//   - parties: map (optional) - Petitioner and respondent names
+//   - collaborators: list of string (optional) - Shared lawyer UIDs
+//   - assignedLawyerId: string (optional) - Assigned lawyer UID
+//   - assignedLawyerIds: list of string (optional) - Assigned lawyer UIDs
+//   - sharedWith: list of string (optional) - Shared user UIDs
+//   - createdAt: timestamp / string (optional)
+//   - updatedAt: timestamp / string (optional)
+//
+// Collection: clients
+// Document ID: clientId
+// Fields:
+//   - userId / createdBy: string (required) - Multi-tenant isolation key (Auth UID)
+//   - fullName: string (required) - Client name
+//   - email: string (optional) - Contact email
+//   - phone: string (optional) - Contact phone
+//   - clientType: string (optional) - 'individual' | 'corporate' | 'government'
+//   - status: string (optional) - 'Active' | 'Lead' | 'Inactive'
+//   - notes: string (optional)
+//   - createdAt: timestamp / string (optional)
+//   - updatedAt: timestamp / string (optional)
+//
+// Collection: events (and calendarEvents)
+// Document ID: eventId
+// Fields:
+//   - userId / createdBy: string (required) - Multi-tenant isolation key (Auth UID)
+//   - title: string (required) - Event title
+//   - date: string (required) - Event date
+//   - time: string (optional) - Event time
+//   - type / eventType: string (optional) - 'hearing' | 'meeting' | 'deadline'
+//   - relatedCaseId: string (optional) - Associated case ID
+//   - notes: string (optional)
+//   - completed: bool (optional)
+//   - createdAt: timestamp / string (optional)
+//
+// Collection: hearing_tasks (and checklistTasks)
+// Document ID: taskId
+// Fields:
+//   - userId / createdBy: string (required) - Multi-tenant isolation key (Auth UID)
+//   - title: string (required) - Hearing task description
+//   - caseId: string (optional) - Related case document ID
+//   - dueDate: string (optional) - Scheduled completion date
+//   - isCompleted: bool (optional) - Task completion status
+//   - createdAt: timestamp / string (optional)
+//
+// Collection: documents (and caseDocuments)
+// Document ID: documentId
+// Fields:
+//   - userId / uploadedByUserId / uploadedBy / createdBy: string - Uploader Auth UID
+//   - name / fileName: string (required) - Document title
+//   - storagePath: string (required) - Firebase Storage object path
+//   - fileType / contentType: string (optional)
+//   - relatedCaseId / caseId: string (optional)
+//   - createdAt: timestamp / string (optional)
+//
+// Collection: cause_listings (and causeListings)
+// Document ID: listingId
+// Fields:
+//   - userId / createdBy: string (optional) - Multi-tenant isolation key (Auth UID)
+//   - caseNumber: string (required) - Docket number
+//   - court: string (required) - Court name
+//   - listingDate / date: string (optional) - Hearing listing date
+//   - courtHall: string (optional) - Court hall
+//   - itemNumber / item: string (optional) - Cause list item number
+//   - bench: string (optional) - Judge bench description
+//   - status: string (optional) - 'LISTED' | 'BENCH CHANGED' | 'DISPOSED'
+//   - createdAt / syncedAt: timestamp / string (optional)
+//
+// Collection: notifications
+// Document ID: notificationId
+// Fields:
+//   - userId / recipientId: string (required) - Recipient UID
+//   - title: string (required) - Notification headline
+//   - message / body: string (required) - Notification text
+//   - type: string (optional) - Notification category
+//   - isRead: bool (optional) - Read status
+//   - createdAt: timestamp / string (optional)
+//
+// Collection: activities (and caseActivities)
+// Document ID: activityId
+// Fields:
+//   - userId / actorUid: string (optional) - Actor UID
+//   - actionType: string (required) - Action identifier
+//   - description: string (required) - Activity description
+//   - caseId: string (optional) - Associated case
+//   - createdAt: timestamp / string (optional)
+//
+// Collection: lawyerProfiles
+// Document ID: userId (Auth UID)
+// Fields:
+//   - userId: string (required, immutable) - Reference to users.id
+//   - fullName: string (required) - Lawyer display name
+//   - designation: string (optional) - Professional designation
+//   - barEnrollmentNumber: string (optional) - Bar registration number
+//   - practiceAreas: list (optional) - List of practice specialties
+//   - phone: string (optional) - Office contact phone
+//   - photoURL: string (optional) - Profile photo URL
+//   - updatedAt: timestamp / string (optional)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is authenticated with Firebase Auth
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if authenticated user matches the specified userId
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check document ownership for legal files (supporting userId, uploadedByUserId, uploadedBy, createdBy)
+    function isDocumentOwner(data) {
+      return (('userId' in data) && data.userId == request.auth.uid) ||
+             (('uploadedByUserId' in data) && data.uploadedByUserId == request.auth.uid) ||
+             (('uploadedBy' in data) && data.uploadedBy == request.auth.uid) ||
+             (('createdBy' in data) && data.createdBy == request.auth.uid);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User Profiles: Advocates can only read and modify their own account profile
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId);
+      allow delete: if false;
+    }
+
+    // 2. Cases: Multi-tenant user isolation with collaboration & subcollections
+    match /cases/{caseId} {
+      // Read allowed if owned, created, collaborated, assigned, or shared
+      allow read: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid) ||
+        (('collaborators' in resource.data) && (request.auth.uid in resource.data.collaborators)) ||
+        (('assignedLawyerId' in resource.data) && resource.data.assignedLawyerId == request.auth.uid) ||
+        (('assignedLawyerIds' in resource.data) && (request.auth.uid in resource.data.assignedLawyerIds)) ||
+        (('sharedWith' in resource.data) && (request.auth.uid in resource.data.sharedWith))
+      );
+
+      // Create allowed when authenticated and either userId or createdBy matches auth.uid
+      allow create: if isAuthenticated() && (
+        (('userId' in request.resource.data) && request.resource.data.userId == request.auth.uid) ||
+        (('createdBy' in request.resource.data) && request.resource.data.createdBy == request.auth.uid)
+      );
+
+      // Update allowed if owner/collaborator/assigned and ownership is preserved
+      allow update: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid) ||
+        (('collaborators' in resource.data) && (request.auth.uid in resource.data.collaborators)) ||
+        (('assignedLawyerId' in resource.data) && resource.data.assignedLawyerId == request.auth.uid) ||
+        (('assignedLawyerIds' in resource.data) && (request.auth.uid in resource.data.assignedLawyerIds))
+      ) && (
+        !('userId' in request.resource.data) ||
+        !('userId' in resource.data) ||
+        request.resource.data.userId == resource.data.userId
+      ) && (
+        !('createdBy' in request.resource.data) ||
+        !('createdBy' in resource.data) ||
+        request.resource.data.createdBy == resource.data.createdBy
+      );
+
+      // Delete allowed only by case owner / creator
+      allow delete: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)
+      );
+
+      // Support subcollections under cases (e.g. hearings, notes, case documents, milestones)
+      match /{allSubcollections=**} {
+        allow read, write: if isAuthenticated();
+      }
+    }
+
+    // 3. Clients: Strict user isolation
+    match /clients/{clientId} {
+      allow read, delete: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)
+      );
+      allow create: if isAuthenticated() && (
+        (('userId' in request.resource.data) && request.resource.data.userId == request.auth.uid) ||
+        (('createdBy' in request.resource.data) && request.resource.data.createdBy == request.auth.uid)
+      );
+      allow update: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)
+      ) && (
+        !('userId' in request.resource.data) ||
+        !('userId' in resource.data) ||
+        request.resource.data.userId == resource.data.userId
+      ) && (
+        !('createdBy' in request.resource.data) ||
+        !('createdBy' in resource.data) ||
+        request.resource.data.createdBy == resource.data.createdBy
+      );
+    }
+
+    // 4. Events / Calendar: Strict owner check
+    match /events/{eventId} {
+      allow read, delete: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)
+      );
+      allow create: if isAuthenticated() && (
+        (('userId' in request.resource.data) && request.resource.data.userId == request.auth.uid) ||
+        (('createdBy' in request.resource.data) && request.resource.data.createdBy == request.auth.uid)
+      );
+      allow update: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)
+      );
+    }
+
+    // Calendar Events alias
+    match /calendarEvents/{eventId} {
+      allow read, delete: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)
+      );
+      allow create: if isAuthenticated() && (
+        (('userId' in request.resource.data) && request.resource.data.userId == request.auth.uid) ||
+        (('createdBy' in request.resource.data) && request.resource.data.createdBy == request.auth.uid)
+      );
+      allow update: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)
+      );
+    }
+
+    // 5. Hearing Tasks & Checklist Tasks: Strict owner check
+    match /hearing_tasks/{taskId} {
+      allow read, delete: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)
+      );
+      allow create: if isAuthenticated() && (
+        (('userId' in request.resource.data) && request.resource.data.userId == request.auth.uid) ||
+        (('createdBy' in request.resource.data) && request.resource.data.createdBy == request.auth.uid)
+      );
+      allow update: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)
+      );
+    }
+
+    match /checklistTasks/{taskId} {
+      allow read, delete: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)
+      );
+      allow create: if isAuthenticated() && (
+        (('userId' in request.resource.data) && request.resource.data.userId == request.auth.uid) ||
+        (('createdBy' in request.resource.data) && request.resource.data.createdBy == request.auth.uid)
+      );
+      allow update: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)
+      );
+    }
+
+    // 6. Documents: Strict owner check
+    match /documents/{documentId} {
+      allow read, delete: if isAuthenticated() && isDocumentOwner(resource.data);
+      allow create: if isAuthenticated() && isDocumentOwner(request.resource.data);
+      allow update: if isAuthenticated() && isDocumentOwner(resource.data);
+    }
+
+    // Case Documents alias
+    match /caseDocuments/{documentId} {
+      allow read, delete: if isAuthenticated() && isDocumentOwner(resource.data);
+      allow create: if isAuthenticated() && isDocumentOwner(request.resource.data);
+      allow update: if isAuthenticated() && isDocumentOwner(resource.data);
+    }
+
+    // 7. Cause Listings: Scraped or imported court listings
+    match /cause_listings/{listingId} {
+      allow read, write: if isAuthenticated() &&
+        (resource == null || resource.data.userId == request.auth.uid || (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)) &&
+        (request.resource == null || request.resource.data.userId == request.auth.uid || (('createdBy' in request.resource.data) && request.resource.data.createdBy == request.auth.uid));
+    }
+
+    // Cause Listings alias
+    match /causeListings/{listingId} {
+      allow read, write: if isAuthenticated() &&
+        (resource == null || resource.data.userId == request.auth.uid || (('createdBy' in resource.data) && resource.data.createdBy == request.auth.uid)) &&
+        (request.resource == null || request.resource.data.userId == request.auth.uid || (('createdBy' in request.resource.data) && request.resource.data.createdBy == request.auth.uid));
+    }
+
+    // 8. Notifications: User alerts and push notifications
+    match /notifications/{notificationId} {
+      allow read, update, delete: if isAuthenticated() && (
+        (('userId' in resource.data) && resource.data.userId == request.auth.uid) ||
+        (('recipientId' in resource.data) && resource.data.recipientId == request.auth.uid)
+      );
+      allow create: if isAuthenticated() && (
+        (('userId' in request.resource.data) && request.resource.data.userId == request.auth.uid) ||
+        (('recipientId' in request.resource.data) && request.resource.data.recipientId == request.auth.uid)
+      );
+    }
+
+    // 9. Activities: Immutable audit log
+    match /activities/{activityId} {
+      allow read, create: if isAuthenticated() &&
+        (resource == null || resource.data.userId == request.auth.uid || (('actorUid' in resource.data) && resource.data.actorUid == request.auth.uid));
+      allow update, delete: if false;
+    }
+
+    // Case Activities alias
+    match /caseActivities/{activityId} {
+      allow read, create: if isAuthenticated() &&
+        (resource == null || resource.data.userId == request.auth.uid || (('actorUid' in resource.data) && resource.data.actorUid == request.auth.uid));
+      allow update, delete: if false;
+    }
+
+    // 10. Lawyer Profiles: Public within authenticated advocates, editable only by profile owner
+    match /lawyerProfiles/{userId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isOwner(userId);
+      allow delete: if false;
+    }
+
+    // 11. Default fallback: Deny all unlisted paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
