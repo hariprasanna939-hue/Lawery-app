@@ -61,17 +61,21 @@ export default function ProfileScreen() {
       <AppHeader title="Profile" subtitle="Counsel credentials & preferences" />
 
       {/* Profile Header Card */}
-      <AppCard variant="elevated">
+      <AppCard variant="hero">
         <View style={styles.profileHeader}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{initials}</Text>
+          <View style={[styles.avatar, { backgroundColor: 'rgba(226, 221, 231, 0.16)' }]}>
+            <Text style={[styles.avatarText, { color: colors.lavenderSoft }]}>{initials}</Text>
           </View>
           <View style={styles.profileInfo}>
-            <Text style={styles.userName} numberOfLines={1}>{user?.name || 'Advocate'}</Text>
-            <Text style={styles.userRole} numberOfLines={2}>
+            <Text style={[styles.userName, { color: colors.textInverse }]} numberOfLines={1}>
+              {user?.name || 'Advocate'}
+            </Text>
+            <Text style={[styles.userRole, { color: colors.lavenderSoft }]} numberOfLines={2}>
               Senior Partner · {user?.firm || 'Advocate Chambers'}
             </Text>
-            <Text style={styles.userEmail} numberOfLines={1}>{user?.email || 'counsel@chambers.com'}</Text>
+            <Text style={[styles.userEmail, { color: colors.lavenderMuted }]} numberOfLines={1}>
+              {user?.email || 'counsel@chambers.com'}
+            </Text>
           </View>
         </View>
       </AppCard>

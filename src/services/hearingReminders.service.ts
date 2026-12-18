@@ -119,7 +119,7 @@ export const hearingRemindersService = {
         description: 'Crucial notifications for upcoming court hearings and proceedings schedule',
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#132238',
+        lightColor: '#292531',
         enableVibrate: true,
         showBadge: true,
       });

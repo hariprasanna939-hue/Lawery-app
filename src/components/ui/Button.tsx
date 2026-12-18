@@ -7,7 +7,7 @@ import {
   TouchableOpacityProps,
   View,
 } from 'react-native';
-import { colors, spacing, typography, radii } from '@/theme';
+import { colors, spacing, typography, radii, shadows } from '@/theme';
 
 export interface ButtonProps extends TouchableOpacityProps {
   title: string;
@@ -38,7 +38,7 @@ export const Button: React.FC<ButtonProps> = ({
 
   return (
     <TouchableOpacity
-      activeOpacity={0.7}
+      activeOpacity={0.78}
       disabled={isDisabled}
       style={[
         styles.base,
@@ -54,7 +54,11 @@ export const Button: React.FC<ButtonProps> = ({
       {isButtonLoading ? (
         <ActivityIndicator
           size="small"
-          color={variant === 'primary' || variant === 'destructive' ? '#FFFFFF' : colors.primary}
+          color={
+            variant === 'primary' || variant === 'destructive'
+              ? colors.primaryForeground
+              : colors.primaryDark
+          }
         />
       ) : (
         <View style={styles.contentRow}>
@@ -87,70 +91,58 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   size_sm: {
-    minHeight: 36,
+    minHeight: 38,
     paddingVertical: spacing.xs,
     paddingHorizontal: spacing.md,
+    borderRadius: radii.sm,
   },
   size_md: {
-    minHeight: 46,
+    minHeight: 48,
     paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.base,
+    paddingHorizontal: spacing.lg,
   },
   size_lg: {
-    minHeight: 52,
+    minHeight: 54,
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.xl,
+    borderRadius: radii.lg,
   },
-  // Variants
   primary: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.primaryDark,
+    ...shadows.sm,
   },
   secondary: {
-    backgroundColor: colors.surfaceSecondary,
+    backgroundColor: colors.lavenderSoft,
   },
   outline: {
     backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.inputBorder,
   },
   ghost: {
     backgroundColor: 'transparent',
   },
   destructive: {
     backgroundColor: colors.destructive,
+    ...shadows.sm,
   },
   disabled: {
-    opacity: 0.5,
+    opacity: 0.52,
   },
-  // Content
   contentRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 0,
   },
   leftIconContainer: {
-    flexShrink: 0,
     marginRight: spacing.sm,
   },
   rightIconContainer: {
-    flexShrink: 0,
     marginLeft: spacing.sm,
   },
-  // Text Styles
   textBase: {
-    flexShrink: 1,
     fontWeight: typography.weights.semibold,
-    lineHeight: 18,
-  },
-  textSize_sm: {
-    fontSize: typography.sizes.bodySm,
-  },
-  textSize_md: {
-    fontSize: typography.sizes.body,
-  },
-  textSize_lg: {
-    fontSize: typography.sizes.bodyLg,
+    letterSpacing: -0.1,
   },
   text_primary: {
     color: colors.primaryForeground,
@@ -167,7 +159,14 @@ const styles = StyleSheet.create({
   text_destructive: {
     color: colors.primaryForeground,
   },
-  textDisabled: {
-    color: colors.textTertiary,
+  textSize_sm: {
+    fontSize: typography.sizes.bodySm,
   },
+  textSize_md: {
+    fontSize: typography.sizes.body,
+  },
+  textSize_lg: {
+    fontSize: typography.sizes.bodyLg,
+  },
+  textDisabled: {},
 });

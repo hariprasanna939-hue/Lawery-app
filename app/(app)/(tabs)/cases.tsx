@@ -103,18 +103,22 @@ export default function CasesScreen() {
         }
       />
 
-      {/* Top Stat Pills Row */}
+      {/* Top Stat Cards Row */}
       <View style={styles.kpiRow}>
-        <View style={styles.kpiCard}>
-          <CheckCircle2 size={20} color={colors.success} style={{ marginRight: spacing.sm }} />
-          <View>
-            <Text style={styles.kpiLabel}>Active Cases</Text>
-            <Text style={styles.kpiValue}>{activeCasesCount}</Text>
+        <View style={[styles.kpiCard, styles.kpiCardDark]}>
+          <View style={styles.kpiIconDark}>
+            <CheckCircle2 size={18} color={colors.lavenderSoft} />
+          </View>
+          <View style={{ minWidth: 0 }}>
+            <Text style={styles.kpiLabelDark}>Active Cases</Text>
+            <Text style={styles.kpiValueDark}>{activeCasesCount}</Text>
           </View>
         </View>
         <View style={styles.kpiCard}>
-          <Clock size={20} color={colors.warning} style={{ marginRight: spacing.sm }} />
-          <View>
+          <View style={styles.kpiIconLight}>
+            <Clock size={18} color={colors.primaryDark} />
+          </View>
+          <View style={{ minWidth: 0 }}>
             <Text style={styles.kpiLabel}>Pending Hearings</Text>
             <Text style={styles.kpiValue}>{pendingHearingsCount}</Text>
           </View>
@@ -262,7 +266,7 @@ export default function CasesScreen() {
 const styles = StyleSheet.create({
   kpiRow: {
     flexDirection: 'row',
-    gap: spacing.sm,
+    gap: spacing.md,
     marginBottom: spacing.md,
   },
   kpiCard: {
@@ -271,23 +275,57 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.surface,
-    padding: spacing.md,
-    borderRadius: radii.md,
+    padding: spacing.base,
+    borderRadius: radii.lg,
     borderWidth: 1,
     borderColor: colors.border,
-    ...shadows.sm,
+    gap: spacing.sm + 2,
+    ...shadows.card,
+  },
+  kpiCardDark: {
+    backgroundColor: colors.primaryDark,
+    borderColor: colors.primaryDark,
+    ...shadows.hover,
+  },
+  kpiIconDark: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.md,
+    backgroundColor: 'rgba(226, 221, 231, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kpiIconLight: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.md,
+    backgroundColor: colors.lavenderSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   kpiLabel: {
-    fontSize: 11,
-    lineHeight: 15,
+    fontSize: typography.sizes.caption,
+    lineHeight: 16,
     color: colors.textSecondary,
-    fontFamily: typography.fontMedium,
+    fontWeight: typography.weights.medium,
+  },
+  kpiLabelDark: {
+    fontSize: typography.sizes.caption,
+    lineHeight: 16,
+    color: colors.lavenderSoft,
+    fontWeight: typography.weights.medium,
   },
   kpiValue: {
-    fontSize: 18,
-    lineHeight: 23,
-    fontFamily: typography.fontBold,
+    fontSize: typography.sizes.headingSm,
+    lineHeight: 24,
+    fontWeight: typography.weights.bold,
     color: colors.textPrimary,
+  },
+  kpiValueDark: {
+    fontSize: typography.sizes.headingSm,
+    lineHeight: 24,
+    fontWeight: typography.weights.bold,
+    color: colors.textInverse,
   },
   listContent: {
     paddingBottom: spacing.xxl,
@@ -295,11 +333,11 @@ const styles = StyleSheet.create({
   caseCard: {
     backgroundColor: colors.surface,
     borderRadius: radii.lg,
-    padding: spacing.md,
+    padding: spacing.base,
     marginBottom: spacing.md,
     borderWidth: 1,
     borderColor: colors.border,
-    ...shadows.sm,
+    ...shadows.card,
   },
   cardHeader: {
     flexDirection: 'row',

@@ -85,7 +85,7 @@ export const notificationsService = {
           name: 'Court Proceedings & Hearings',
           importance: Notifications.AndroidImportance.MAX,
           vibrationPattern: [0, 250, 250, 250],
-          lightColor: '#132238',
+          lightColor: '#292531',
         });
       }
 

@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
-import { colors, spacing, typography } from '@/theme';
+import { colors, spacing, typography, radii, shadows } from '@/theme';
 
 export interface AppHeaderProps {
   title: string;
@@ -35,11 +35,12 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
         {showBack && (
           <TouchableOpacity
             onPress={handleBack}
+            activeOpacity={0.75}
             style={styles.backButton}
             accessibilityLabel="Go back"
             accessibilityRole="button"
           >
-            <ChevronLeft size={24} color={colors.primary} />
+            <ChevronLeft size={20} color={colors.textPrimary} />
           </TouchableOpacity>
         )}
         <View style={styles.titles}>
@@ -64,7 +65,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: spacing.md,
-    minHeight: 60,
+    minHeight: 62,
     backgroundColor: colors.background,
   },
   leftSection: {
@@ -74,12 +75,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   backButton: {
-    marginRight: spacing.sm,
-    padding: spacing.xxs,
-    minWidth: 44,
-    minHeight: 44,
+    marginRight: spacing.md,
+    width: 40,
+    height: 40,
+    borderRadius: radii.full,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
     justifyContent: 'center',
     alignItems: 'center',
+    ...shadows.sm,
   },
   titles: {
     flex: 1,
@@ -87,19 +92,19 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: typography.sizes.headingSm,
-    lineHeight: 24,
+    lineHeight: 26,
     fontWeight: typography.weights.bold,
     color: colors.textPrimary,
+    letterSpacing: -0.3,
   },
   subtitle: {
     fontSize: typography.sizes.caption,
     lineHeight: 17,
     color: colors.textSecondary,
-    marginTop: spacing.xxs,
+    marginTop: 2,
   },
   rightSection: {
-    flexShrink: 0,
-    alignSelf: 'center',
     marginLeft: spacing.sm,
+    flexShrink: 0,
   },
 });

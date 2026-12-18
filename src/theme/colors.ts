@@ -1,73 +1,88 @@
 /**
- * AdvocateCaseHub Theme Colors
- * Faithfully extracted from the web application CSS variables and Tailwind configuration.
+ * AdvocateCaseHub Brand & Design System Colors
+ * Built around the 6-color brand palette:
+ * #17151C | #292531 | #45404F | #716879 | #AAA2B3 | #E2DDE7
  */
 
+export const brandPalette = {
+  ink: '#17151C',
+  plumDark: '#292531',
+  plumSlate: '#45404F',
+  mauve: '#716879',
+  lavenderMuted: '#AAA2B3',
+  lavenderSoft: '#E2DDE7',
+} as const;
+
 export const colors = {
-  // Brand & Dominant institutional colors
-  primary: '#132238', // Deep Navy
+  // Brand Palette
+  ink: brandPalette.ink,
+  primaryDark: brandPalette.plumDark,
+  primary: brandPalette.plumSlate,
   primaryForeground: '#FFFFFF',
-  primaryMuted: '#1E3659',
-  primaryLight: '#E8EDF5',
+  primaryMuted: brandPalette.mauve,
+  primaryLight: brandPalette.lavenderSoft,
+  secondary: brandPalette.mauve,
+  muted: brandPalette.lavenderMuted,
+  lavenderMuted: brandPalette.lavenderMuted,
+  lavenderSoft: brandPalette.lavenderSoft,
 
-  // Canvas & Surfaces
-  background: '#F6F8FA', // Slate white page background
-  card: '#FFFFFF', // Clean white card surface
-  surface: '#FFFFFF', // Surface alias
-  cardForeground: '#192534',
-  surfaceSecondary: '#EEF2F6',
+  // Light-First Canvas & Surfaces
+  background: '#F7F5FA', // Soft lavender-white canvas
+  card: '#FFFFFF', // Crisp elevated white card
+  surface: '#FFFFFF',
+  cardForeground: brandPalette.ink,
+  surfaceSecondary: '#EFEBF4',
+  surfaceTinted: brandPalette.lavenderSoft,
 
-  // Utility colors
+  // Utility
   white: '#FFFFFF',
-  danger: '#EF4444',
+  danger: '#DC2626',
 
-  // Text colors
-  textPrimary: '#192534', // Foreground
-  textSecondary: '#64748B', // Muted foreground
-  textTertiary: '#94A3B8', // Placeholder / disabled
+  // Typography
+  textPrimary: brandPalette.ink, // #17151C
+  textSecondary: brandPalette.mauve, // #716879
+  textTertiary: brandPalette.lavenderMuted, // #AAA2B3
   textInverse: '#FFFFFF',
 
   // Borders & Dividers
-  border: '#E2E8F0',
-  inputBorder: '#E2E8F0',
-  inputBackground: '#F8FAFC',
-  divider: '#EDF2F7',
+  border: '#E5DFEC',
+  borderStrong: brandPalette.lavenderMuted,
+  inputBorder: '#D8D1E0',
+  inputBackground: '#FAF8FC',
+  divider: '#ECE7F2',
 
   // Functional Semantic Accents
-  success: '#10B981', // Emerald
+  success: '#16A34A',
   successLight: '#ECFDF5',
-  successBorder: '#A7F3D0',
-  successForeground: '#047857',
+  successBorder: '#BBF7D0',
+  successForeground: '#15803D',
 
-  // Warnings & Leads
-  warning: '#F59E0B', // Amber
+  warning: '#D97706',
   warningLight: '#FFFBEB',
   warningBorder: '#FDE68A',
   warningForeground: '#B45309',
 
-  // Destructive / Urgent Alerts
-  destructive: '#EF4444', // Red
+  destructive: '#DC2626',
   destructiveLight: '#FEF2F2',
   destructiveBorder: '#FECACA',
   destructiveForeground: '#B91C1C',
 
-  // Info / Notice
-  info: '#3B82F6', // Blue
-  infoLight: '#EFF6FF',
-  infoBorder: '#BFDBFE',
-  infoForeground: '#1D4ED8',
+  info: brandPalette.plumSlate,
+  infoLight: brandPalette.lavenderSoft,
+  infoBorder: brandPalette.lavenderMuted,
+  infoForeground: brandPalette.plumDark,
 
-  // Status Badge specific color pairs
+  // Status Badge pairs
   status: {
     listed: {
       bg: '#ECFDF5',
-      text: '#047857',
-      border: '#A7F3D0',
+      text: '#15803D',
+      border: '#BBF7D0',
     },
     active: {
       bg: '#ECFDF5',
-      text: '#047857',
-      border: '#A7F3D0',
+      text: '#15803D',
+      border: '#BBF7D0',
     },
     lead: {
       bg: '#FFFBEB',
@@ -80,14 +95,14 @@ export const colors = {
       border: '#FECACA',
     },
     disposed: {
-      bg: '#F1F5F9',
-      text: '#475569',
-      border: '#E2E8F0',
+      bg: '#EFEBF4',
+      text: '#45404F',
+      border: '#D8D1E0',
     },
     inactive: {
-      bg: '#F1F5F9',
-      text: '#64748B',
-      border: '#E2E8F0',
+      bg: '#F4F1F8',
+      text: '#716879',
+      border: '#E2DDE7',
     },
   },
 } as const;

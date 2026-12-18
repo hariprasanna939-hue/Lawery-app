@@ -125,10 +125,10 @@ export default function ClientsScreen() {
 
       {/* Modern Asymmetric Stats Dashboard */}
       <View style={styles.dashboardGrid}>
-        {/* Main Stat Card */}
+        {/* Main Dark Plum Stat Card */}
         <View style={styles.mainStatCard}>
           <View style={styles.mainStatIconBg}>
-            <Users size={20} color={colors.primary} />
+            <Users size={20} color={colors.lavenderSoft} />
           </View>
           <View style={{ marginTop: spacing.md }}>
             <Text style={styles.mainStatValue}>{totalCount}</Text>
@@ -305,31 +305,29 @@ const styles = StyleSheet.create({
   mainStatCard: {
     flex: 1.2,
     minWidth: 0,
-    backgroundColor: colors.card,
+    backgroundColor: colors.primaryDark,
     borderRadius: radii.xl,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
+    padding: spacing.base,
     justifyContent: 'space-between',
-    ...shadows.card,
+    ...shadows.hover,
   },
   mainStatIconBg: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     borderRadius: radii.md,
-    backgroundColor: colors.surfaceSecondary,
+    backgroundColor: 'rgba(226, 221, 231, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   mainStatValue: {
-    fontSize: 28,
-    fontWeight: typography.weights.bold,
-    color: colors.textPrimary,
-    lineHeight: 34,
+    fontSize: 30,
+    fontWeight: typography.weights.heavy,
+    color: colors.textInverse,
+    lineHeight: 36,
   },
   mainStatLabel: {
     fontSize: typography.sizes.caption,
-    color: colors.textSecondary,
+    color: colors.lavenderSoft,
     fontWeight: typography.weights.medium,
   },
   secondaryStatsColumn: {

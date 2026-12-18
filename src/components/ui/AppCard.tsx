@@ -8,7 +8,7 @@ export interface AppCardProps extends ViewProps {
   headerRight?: React.ReactNode;
   footer?: React.ReactNode;
   onPress?: () => void;
-  variant?: 'elevated' | 'outlined' | 'flat';
+  variant?: 'elevated' | 'outlined' | 'flat' | 'hero' | 'tinted';
 }
 
 export const AppCard: React.FC<AppCardProps> = ({
@@ -23,10 +23,11 @@ export const AppCard: React.FC<AppCardProps> = ({
   ...props
 }) => {
   const Container = onPress ? TouchableOpacity : View;
+  const isHero = variant === 'hero';
 
   return (
     <Container
-      activeOpacity={0.7}
+      activeOpacity={0.82}
       onPress={onPress}
       style={[styles.card, styles[variant], style]}
       {...props}
@@ -34,8 +35,14 @@ export const AppCard: React.FC<AppCardProps> = ({
       {(title || subtitle || headerRight) && (
         <View style={styles.header}>
           <View style={styles.headerTextContainer}>
-            {title && <Text style={styles.title}>{title}</Text>}
-            {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
+            {title && (
+              <Text style={[styles.title, isHero && styles.titleHero]}>{title}</Text>
+            )}
+            {subtitle && (
+              <Text style={[styles.subtitle, isHero && styles.subtitleHero]}>
+                {subtitle}
+              </Text>
+            )}
           </View>
           {headerRight && <View style={styles.headerRight}>{headerRight}</View>}
         </View>
@@ -43,7 +50,9 @@ export const AppCard: React.FC<AppCardProps> = ({
 
       {children && <View style={styles.body}>{children}</View>}
 
-      {footer && <View style={styles.footer}>{footer}</View>}
+      {footer && (
+        <View style={[styles.footer, isHero && styles.footerHero]}>{footer}</View>
+      )}
     </Container>
   );
 };
@@ -68,6 +77,15 @@ const styles = StyleSheet.create({
   flat: {
     backgroundColor: colors.surfaceSecondary,
   },
+  hero: {
+    backgroundColor: colors.primaryDark,
+    ...shadows.hover,
+  },
+  tinted: {
+    backgroundColor: colors.lavenderSoft,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -84,12 +102,19 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: typography.weights.bold,
     color: colors.textPrimary,
+    letterSpacing: -0.2,
+  },
+  titleHero: {
+    color: colors.textInverse,
   },
   subtitle: {
     fontSize: typography.sizes.caption,
     lineHeight: 17,
     color: colors.textSecondary,
-    marginTop: spacing.xxs,
+    marginTop: 2,
+  },
+  subtitleHero: {
+    color: colors.lavenderSoft,
   },
   headerRight: {
     flexShrink: 0,
@@ -103,5 +128,8 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     borderTopWidth: 1,
     borderTopColor: colors.divider,
+  },
+  footerHero: {
+    borderTopColor: 'rgba(226, 221, 231, 0.16)',
   },
 });

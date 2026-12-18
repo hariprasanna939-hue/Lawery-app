@@ -412,16 +412,129 @@ export default function CaseDetailScreen() {
         }
       />
 
-      {/* Case Header Card */}
-      <AppCard variant="elevated">
+      {/* Hero Case Summary Card (Reference Image 2 Detail Hero) */}
+      <AppCard variant="hero" style={{ marginBottom: spacing.md }}>
         <View style={styles.headerRow}>
-          <Text style={styles.caseTitle}>{caseItem.title}</Text>
-          {caseItem.urgent && (
-            <StatusBadge label="Urgent Hearing" variant="urgent" showDot />
+          <Text
+            style={[
+              styles.caseTitle,
+              { color: colors.textInverse, fontSize: typography.sizes.headingSm, lineHeight: 26 },
+            ]}
+          >
+            {caseItem.title}
+          </Text>
+          {caseItem.urgent ? (
+            <StatusBadge label="Urgent" variant="urgent" showDot />
+          ) : (
+            <StatusBadge
+              label={caseItem.status ? caseItem.status.toUpperCase() : 'ACTIVE'}
+              variant="active"
+              showDot
+            />
           )}
         </View>
-        <Text style={styles.caseType}>{caseItem.type}</Text>
+        <Text style={[styles.caseType, { color: colors.lavenderSoft, marginTop: 4 }]}>
+          {caseItem.type} · {caseItem.court}
+        </Text>
       </AppCard>
+
+      {/* 3-Column Compact Summary Tiles */}
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: spacing.sm,
+          marginBottom: spacing.md,
+        }}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: colors.card,
+            borderRadius: radii.lg,
+            borderWidth: 1,
+            borderColor: colors.border,
+            padding: spacing.md,
+            alignItems: 'center',
+            ...shadows.sm,
+          }}
+        >
+          <Calendar size={16} color={colors.primaryDark} />
+          <Text
+            style={{
+              fontSize: typography.sizes.bodySm,
+              fontWeight: typography.weights.bold,
+              color: colors.textPrimary,
+              marginTop: 6,
+            }}
+            numberOfLines={1}
+          >
+            {caseItem.hearing && caseItem.hearing !== 'None'
+              ? formatReadableDate(caseItem.hearing)
+              : 'Unset'}
+          </Text>
+          <Text style={{ fontSize: typography.sizes.micro, color: colors.textSecondary, marginTop: 2 }}>
+            Next Hearing
+          </Text>
+        </View>
+
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: colors.card,
+            borderRadius: radii.lg,
+            borderWidth: 1,
+            borderColor: colors.border,
+            padding: spacing.md,
+            alignItems: 'center',
+            ...shadows.sm,
+          }}
+        >
+          <FileText size={16} color={colors.primaryDark} />
+          <Text
+            style={{
+              fontSize: typography.sizes.bodySm,
+              fontWeight: typography.weights.bold,
+              color: colors.textPrimary,
+              marginTop: 6,
+            }}
+            numberOfLines={1}
+          >
+            {caseDocuments.length}
+          </Text>
+          <Text style={{ fontSize: typography.sizes.micro, color: colors.textSecondary, marginTop: 2 }}>
+            Documents
+          </Text>
+        </View>
+
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: colors.card,
+            borderRadius: radii.lg,
+            borderWidth: 1,
+            borderColor: colors.border,
+            padding: spacing.md,
+            alignItems: 'center',
+            ...shadows.sm,
+          }}
+        >
+          <Shield size={16} color={colors.primaryDark} />
+          <Text
+            style={{
+              fontSize: typography.sizes.bodySm,
+              fontWeight: typography.weights.bold,
+              color: colors.textPrimary,
+              marginTop: 6,
+            }}
+            numberOfLines={1}
+          >
+            {caseItem.status ? caseItem.status.toUpperCase() : 'ACTIVE'}
+          </Text>
+          <Text style={{ fontSize: typography.sizes.micro, color: colors.textSecondary, marginTop: 2 }}>
+            Stage
+          </Text>
+        </View>
+      </View>
 
       {/* Court & Hearing Schedule */}
       <AppCard title="Court Schedule">

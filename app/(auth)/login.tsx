@@ -107,21 +107,48 @@ export default function LoginScreen() {
       {/* Brand Header */}
       <View style={styles.brandBar}>
         <View style={styles.logoRow}>
-          <Image
-            source={require('../../assets/images/favicon.png')}
-            style={styles.logo}
-            resizeMode="contain"
-          />
-          <Text style={styles.brandTitle}>AdvocateCaseHub</Text>
+          <View style={styles.logoBadge}>
+            <Image
+              source={require('../../assets/images/favicon.png')}
+              style={styles.logo}
+              resizeMode="contain"
+            />
+          </View>
+          <View>
+            <Text style={styles.brandTitle}>AdvocateCaseHub</Text>
+            <Text style={styles.brandTagline}>Legal Practice Workspace</Text>
+          </View>
         </View>
         <View style={styles.brandLinks}>
-          <TouchableOpacity onPress={() => Alert.alert('Support', 'Contact support at support@advocatecasehub.com')}>
+          <TouchableOpacity
+            style={styles.navPill}
+            onPress={() => Alert.alert('Support', 'Contact support at support@advocatecasehub.com')}
+          >
             <Text style={styles.navLink}>Support</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => Alert.alert('Privacy', 'AdvocateCaseHub utilizes enterprise 256-bit AES encryption.')}>
+          <TouchableOpacity
+            style={styles.navPill}
+            onPress={() => Alert.alert('Privacy', 'AdvocateCaseHub utilizes enterprise 256-bit AES encryption.')}
+          >
             <Text style={styles.navLink}>Privacy</Text>
           </TouchableOpacity>
         </View>
+      </View>
+
+      {/* Dark Plum Welcome Banner */}
+      <View style={styles.heroBanner}>
+        <View style={styles.heroBadge}>
+          <ShieldCheck size={13} color={colors.lavenderSoft} />
+          <Text style={styles.heroBadgeText}>CHAMBERS & COUNSEL</Text>
+        </View>
+        <Text style={styles.heroHeading}>
+          {isSignUp ? 'Set up your chambers' : 'Welcome back, Counsel'}
+        </Text>
+        <Text style={styles.heroSubtext}>
+          {isSignUp
+            ? 'Manage cases, clients, hearings, and evidence in one secure place.'
+            : 'Access your active docket, upcoming hearings, and client records.'}
+        </Text>
       </View>
 
       {/* Auth Card */}
@@ -132,14 +159,14 @@ export default function LoginScreen() {
             style={[styles.tabButton, !isSignUp && styles.tabButtonActive]}
             onPress={() => toggleMode(false)}
           >
-            <LogIn size={16} color={!isSignUp ? colors.primary : colors.textSecondary} style={{ marginRight: 6 }} />
+            <LogIn size={16} color={!isSignUp ? colors.textInverse : colors.textSecondary} style={{ marginRight: 6 }} />
             <Text style={[styles.tabText, !isSignUp && styles.tabTextActive]}>Sign In</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.tabButton, isSignUp && styles.tabButtonActive]}
             onPress={() => toggleMode(true)}
           >
-            <UserPlus size={16} color={isSignUp ? colors.primary : colors.textSecondary} style={{ marginRight: 6 }} />
+            <UserPlus size={16} color={isSignUp ? colors.textInverse : colors.textSecondary} style={{ marginRight: 6 }} />
             <Text style={[styles.tabText, isSignUp && styles.tabTextActive]}>Create Account</Text>
           </TouchableOpacity>
         </View>
@@ -331,35 +358,94 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: spacing.xl,
+    marginBottom: spacing.base,
   },
   logoRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: spacing.sm,
+  },
+  logoBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: radii.md,
+    backgroundColor: colors.primaryDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadows.sm,
   },
   logo: {
-    width: 28,
-    height: 28,
-    marginRight: spacing.sm,
+    width: 22,
+    height: 22,
   },
   brandTitle: {
     fontSize: typography.sizes.bodyLg,
     fontWeight: typography.weights.bold,
     color: colors.textPrimary,
+    letterSpacing: -0.3,
+  },
+  brandTagline: {
+    fontSize: typography.sizes.micro,
+    color: colors.textSecondary,
+    fontWeight: typography.weights.medium,
   },
   brandLinks: {
     flexDirection: 'row',
-    gap: spacing.md,
+    gap: spacing.xs,
+  },
+  navPill: {
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.full,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   navLink: {
     fontSize: typography.sizes.caption,
-    fontWeight: typography.weights.medium,
+    fontWeight: typography.weights.semibold,
     color: colors.textSecondary,
+  },
+  heroBanner: {
+    backgroundColor: colors.primaryDark,
+    borderRadius: radii.xl,
+    padding: spacing.lg,
+    marginBottom: spacing.md,
+    ...shadows.hover,
+  },
+  heroBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: spacing.xs,
+    backgroundColor: 'rgba(226, 221, 231, 0.14)',
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.full,
+    marginBottom: spacing.sm,
+  },
+  heroBadgeText: {
+    fontSize: typography.sizes.micro,
+    fontWeight: typography.weights.bold,
+    color: colors.lavenderSoft,
+    letterSpacing: 0.7,
+  },
+  heroHeading: {
+    fontSize: typography.sizes.heading,
+    fontWeight: typography.weights.bold,
+    color: colors.textInverse,
+    letterSpacing: -0.4,
+  },
+  heroSubtext: {
+    fontSize: typography.sizes.bodySm,
+    color: colors.lavenderSoft,
+    marginTop: spacing.xs,
+    lineHeight: 19,
   },
   authCard: {
     backgroundColor: colors.card,
     borderRadius: radii.xl,
-    padding: spacing.xl,
+    padding: spacing.lg,
     borderWidth: 1,
     borderColor: colors.border,
     ...shadows.card,
@@ -367,8 +453,8 @@ const styles = StyleSheet.create({
   tabContainer: {
     flexDirection: 'row',
     backgroundColor: colors.surfaceSecondary,
-    borderRadius: radii.md,
-    padding: 3,
+    borderRadius: radii.full,
+    padding: 4,
     marginBottom: spacing.lg,
   },
   tabButton: {
@@ -376,11 +462,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: spacing.sm,
-    borderRadius: radii.sm,
+    paddingVertical: spacing.sm + 1,
+    borderRadius: radii.full,
   },
   tabButtonActive: {
-    backgroundColor: colors.card,
+    backgroundColor: colors.primaryDark,
     ...shadows.sm,
   },
   tabText: {
@@ -389,7 +475,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   tabTextActive: {
-    color: colors.textPrimary,
+    color: colors.textInverse,
     fontWeight: typography.weights.semibold,
   },
   header: {

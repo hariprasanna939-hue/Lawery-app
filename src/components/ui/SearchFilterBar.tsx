@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { Search } from 'lucide-react-native';
 import { Input } from './Input';
-import { colors, spacing, typography, radii } from '@/theme';
+import { colors, spacing, typography, radii, shadows } from '@/theme';
 
 export interface SearchFilterBarProps {
   searchPlaceholder?: string;
@@ -36,7 +36,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
         placeholder={searchPlaceholder}
         value={searchQuery}
         onChangeText={onSearchChange}
-        leftIcon={<Search size={16} color={colors.textSecondary} />}
+        leftIcon={<Search size={17} color={colors.textSecondary} />}
         containerStyle={styles.searchInputContainer}
       />
 
@@ -50,7 +50,7 @@ export const SearchFilterBar: React.FC<SearchFilterBarProps> = ({
           return (
             <TouchableOpacity
               key={filter}
-              activeOpacity={0.7}
+              activeOpacity={0.78}
               onPress={() => onSelectFilter(idx)}
               style={[styles.filterChip, isActive && styles.filterChipActive]}
             >
@@ -75,21 +75,25 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   searchInputContainer: {
-    marginBottom: spacing.xs,
+    marginBottom: spacing.sm,
   },
   filterScroll: {
     flexDirection: 'row',
-    gap: spacing.xs,
+    gap: spacing.xs + 2,
     paddingVertical: spacing.xxs,
   },
   filterChip: {
-    paddingVertical: spacing.xs + 2,
-    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 3,
+    paddingHorizontal: spacing.md + 2,
     borderRadius: radii.full,
-    backgroundColor: colors.surfaceSecondary,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   filterChipActive: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.primaryDark,
+    borderColor: colors.primaryDark,
+    ...shadows.sm,
   },
   filterText: {
     fontSize: typography.sizes.caption,

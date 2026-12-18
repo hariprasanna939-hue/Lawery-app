@@ -74,9 +74,9 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: typography.sizes.bodySm,
-    fontWeight: typography.weights.medium,
+    fontWeight: typography.weights.semibold,
     color: colors.textPrimary,
-    marginBottom: spacing.xs,
+    marginBottom: spacing.xs + 2,
   },
   inputWrapper: {
     flexDirection: 'row',
@@ -85,7 +85,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.inputBorder,
     borderRadius: radii.md,
-    minHeight: 46,
+    minHeight: 48,
     paddingHorizontal: spacing.md,
     minWidth: 0,
   },
@@ -113,11 +113,11 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: typography.sizes.caption,
     color: colors.destructive,
-    marginTop: spacing.xxs,
+    marginTop: spacing.xs,
   },
   helperText: {
     fontSize: typography.sizes.caption,
     color: colors.textSecondary,
-    marginTop: spacing.xxs,
+    marginTop: spacing.xs,
   },
 });
