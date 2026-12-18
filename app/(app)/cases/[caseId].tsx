@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -11,39 +11,51 @@ import {
   TextInput,
   ScrollView,
   KeyboardAvoidingView,
+  RefreshControl,
+  Linking,
   useWindowDimensions,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import {
-  FileText,
-  Calendar,
-  Building,
-  User,
-  Shield,
-  Trash2,
-  Upload,
-  Eye,
-  Share2,
-  File,
-  Image as ImageIcon,
-  CheckCircle2,
   AlertCircle,
-  Clock,
-  X,
+  AlertTriangle,
+  ArrowLeftRight,
+  Building2,
+  Calendar,
   Check,
-  Lock,
-  Phone,
-  Mail,
+  CheckCheck,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  Clock,
   ExternalLink,
-  Edit3,
-  UserX,
+  Eye,
+  EyeOff,
+  File,
+  FileText,
+  FolderOpen,
+  Image as ImageIcon,
+  LayoutGrid,
+  Lock,
+  Mail,
+  Paperclip,
+  Pencil,
+  Phone,
+  PlusCircle,
+  RotateCcw,
+  Share2,
+  ShieldCheck,
+  Trash2,
+  UploadCloud,
+  UserMinus,
+  UserPlus,
+  X,
+  type LucideIcon,
 } from 'lucide-react-native';
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
-import { AppHeader } from '@/components/layout/AppHeader';
-import { AppCard } from '@/components/ui/AppCard';
-import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Button } from '@/components/ui/Button';
 import { DatePickerField } from '@/components/ui/DatePickerField';
 import { IPhoneTimeWheelPicker } from '@/components/ui/IPhoneTimeWheelPicker';
@@ -54,7 +66,11 @@ import { ErrorState } from '@/components/ui/ErrorState';
 import { casesService } from '@/services/cases.service';
 import { clientsService } from '@/services/clients.service';
 import { documentsService } from '@/services/documents.service';
-import { ClientRecord, DocumentRecord, DocumentVerificationStatus } from '@/types';
+import {
+  ClientRecord,
+  DocumentRecord,
+  DocumentVerificationStatus,
+} from '@/types';
 import { colors, spacing, typography, radii, shadows } from '@/theme';
 import {
   formatReadableDate,
@@ -62,11 +78,165 @@ import {
   hearingIsoToLocalDate,
 } from '@/utils/date';
 
+type DossierTab = 'overview' | 'documents';
+
+const MONTHS_SHORT = [
+  'JAN',
+  'FEB',
+  'MAR',
+  'APR',
+  'MAY',
+  'JUN',
+  'JUL',
+  'AUG',
+  'SEP',
+  'OCT',
+  'NOV',
+  'DEC',
+] as const;
+
+const QUICK_DATE_PRESETS = [
+  { label: 'Today', daysOffset: 0 },
+  { label: 'Tomorrow', daysOffset: 1 },
+  { label: '1 Week', daysOffset: 7 },
+  { label: '2 Weeks', daysOffset: 14 },
+] as const;
+
+const AVATAR_TONES = [
+  { bg: '#F2EEF7', text: '#3F2859', border: '#E1D7EC' },
+  { bg: '#EDF2F9', text: '#1E3A68', border: '#D4E0F0' },
+  { bg: '#ECF6F4', text: '#115E59', border: '#CBE7E2' },
+  { bg: '#F8F2EC', text: '#7C4A1D', border: '#EBDAC8' },
+  { bg: '#EFF1FA', text: '#313B7B', border: '#D8DCF2' },
+  { bg: '#F7EEF0', text: '#6D2838', border: '#E8D3D8' },
+] as const;
+
+function getAvatarTone(seed: string) {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) % AVATAR_TONES.length;
+  }
+  return AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length];
+}
+
+function getInitials(name?: string, fallback = 'CL'): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return fallback;
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function toIsoWithOffset(daysOffset: number): string {
+  const now = new Date();
+  const target = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + daysOffset
+  );
+  return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(target.getDate()).padStart(2, '0')}`;
+}
+
+function getHearingStubMeta(rawHearing?: string) {
+  if (!rawHearing || rawHearing === 'None' || !rawHearing.trim()) {
+    return null;
+  }
+  const iso = parseHearingDateToIso(rawHearing);
+  const dt = iso ? hearingIsoToLocalDate(iso) : null;
+  if (!dt) {
+    return {
+      month: 'DATE',
+      day: '—',
+      tag: 'SET',
+      isSoon: false,
+      readable: formatReadableDate(rawHearing),
+    };
+  }
+  const now = new Date();
+  const todayStart = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate()
+  ).getTime();
+  const targetStart = new Date(
+    dt.getFullYear(),
+    dt.getMonth(),
+    dt.getDate()
+  ).getTime();
+  const diffDays = Math.round((targetStart - todayStart) / 86400000);
+
+  let tag = String(dt.getFullYear());
+  if (diffDays === 0) tag = 'TODAY';
+  else if (diffDays === 1) tag = 'TMRW';
+  else if (diffDays > 1 && diffDays <= 7) tag = `IN ${diffDays}D`;
+  else if (diffDays < 0) tag = 'PAST';
+
+  return {
+    month: MONTHS_SHORT[dt.getMonth()],
+    day: String(dt.getDate()).padStart(2, '0'),
+    tag,
+    isSoon: diffDays === 0 || diffDays === 1,
+    readable: formatReadableDate(rawHearing),
+  };
+}
+
+function getDocTypeStyle(type?: string): {
+  Icon: LucideIcon;
+  bg: string;
+  border: string;
+  tint: string;
+  label: string;
+} {
+  const t = (type || 'FILE').toUpperCase();
+  if (t === 'PDF') {
+    return {
+      Icon: FileText,
+      bg: '#FEF2F2',
+      border: '#FECACA',
+      tint: '#DC2626',
+      label: 'PDF',
+    };
+  }
+  if (['JPG', 'JPEG', 'PNG', 'WEBP', 'HEIC'].includes(t)) {
+    return {
+      Icon: ImageIcon,
+      bg: '#FFFBEB',
+      border: '#FDE68A',
+      tint: '#D97706',
+      label: t === 'JPEG' ? 'JPG' : t,
+    };
+  }
+  if (['DOC', 'DOCX'].includes(t)) {
+    return {
+      Icon: File,
+      bg: '#EFF6FF',
+      border: '#BFDBFE',
+      tint: '#2563EB',
+      label: t,
+    };
+  }
+  return {
+    Icon: Paperclip,
+    bg: colors.surfaceSecondary,
+    border: colors.border,
+    tint: colors.primaryDark,
+    label: t.slice(0, 4),
+  };
+}
+
 export default function CaseDetailScreen() {
   const { caseId } = useLocalSearchParams<{ caseId: string }>();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const { height: windowHeight } = useWindowDimensions();
+  const { width, height: windowHeight } = useWindowDimensions();
+
+  const isCompact = width < 360;
+  const isTablet = width >= 680;
+
+  const [activeTab, setActiveTab] = useState<DossierTab>('overview');
   const [deleteVisible, setDeleteVisible] = useState(false);
   const [rescheduleModalVisible, setRescheduleModalVisible] = useState(false);
   const [editHearingDate, setEditHearingDate] = useState('');
@@ -78,10 +248,52 @@ export default function CaseDetailScreen() {
   const [docToDelete, setDocToDelete] = useState<DocumentRecord | null>(null);
   const [docToVerify, setDocToVerify] = useState<DocumentRecord | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
-  const [actionType, setActionType] = useState<'view' | 'download' | 'delete' | null>(null);
+  const [actionType, setActionType] = useState<
+    'view' | 'download' | 'delete' | null
+  >(null);
   const [clientPickerVisible, setClientPickerVisible] = useState(false);
-  const [pendingClientChange, setPendingClientChange] = useState<ClientRecord | null>(null);
+  const [pendingClientChange, setPendingClientChange] =
+    useState<ClientRecord | null>(null);
   const [confirmRemoveClient, setConfirmRemoveClient] = useState(false);
+
+  const {
+    data: caseItem,
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isRefetching,
+  } = useQuery({
+    queryKey: ['case-detail', caseId],
+    queryFn: () => casesService.getCaseById(caseId || ''),
+  });
+
+  const {
+    data: caseDocuments = [],
+    isLoading: isDocsLoading,
+    refetch: refetchDocs,
+    isRefetching: isDocsRefetching,
+  } = useQuery({
+    queryKey: ['case-documents', caseId],
+    queryFn: () => documentsService.getDocumentsByCase(caseId || ''),
+    enabled: Boolean(caseId),
+  });
+
+  const {
+    data: linkedClient,
+    isLoading: isClientLoading,
+    refetch: refetchClient,
+  } = useQuery({
+    queryKey: ['client', caseItem?.clientId],
+    queryFn: () => clientsService.getClientById(caseItem!.clientId!),
+    enabled: Boolean(caseItem?.clientId),
+  });
+
+  const handleRefresh = useCallback(() => {
+    void refetch();
+    if (caseId) void refetchDocs();
+    if (caseItem?.clientId) void refetchClient();
+  }, [caseId, caseItem?.clientId, refetch, refetchClient, refetchDocs]);
 
   const updateHearingMutation = useMutation({
     mutationFn: async (payload: {
@@ -93,11 +305,14 @@ export default function CaseDetailScreen() {
       return casesService.updateCase(caseId || '', payload);
     },
     onSuccess: (updated) => {
+      const targetClientId = updated.clientId || caseItem?.clientId;
       queryClient.invalidateQueries({ queryKey: ['case-detail', caseId] });
       queryClient.invalidateQueries({ queryKey: ['cases'] });
       queryClient.invalidateQueries({ queryKey: ['clients'] });
-      if (caseItem?.clientId) {
-        queryClient.invalidateQueries({ queryKey: ['client-cases', caseItem.clientId] });
+      if (targetClientId) {
+        queryClient.invalidateQueries({
+          queryKey: ['client-cases', targetClientId],
+        });
       }
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
       queryClient.invalidateQueries({ queryKey: ['calendar-events'] });
@@ -107,73 +322,24 @@ export default function CaseDetailScreen() {
       if (updated.hearing) {
         Alert.alert(
           'Hearing Rescheduled',
-          `Hearing scheduled for ${formatReadableDate(updated.hearing)} at ${updated.hearingTime || '10:00 AM'}. Calendar and reminders updated.`
+          `Hearing scheduled for ${formatReadableDate(updated.hearing)} at ${
+            updated.hearingTime || '10:00 AM'
+          }. Calendar and reminders updated.`
         );
       } else {
-        Alert.alert('Hearing Cleared', 'Hearing date removed from docket and reminder notifications canceled.');
+        Alert.alert(
+          'Hearing Cleared',
+          'Hearing date removed from docket and reminder notifications canceled.'
+        );
       }
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Failed to update hearing schedule.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to update hearing schedule.';
       Alert.alert('Update Failed', msg);
     },
-  });
-
-  const handleSaveSchedule = () => {
-    const rawDate = editHearingDate.trim();
-    if (!rawDate) {
-      setDateError('Please select a hearing date.');
-      return;
-    }
-    const isoDate = parseHearingDateToIso(rawDate);
-    if (!isoDate) {
-      setDateError('Please select a valid date.');
-      return;
-    }
-    const parsedDate = hearingIsoToLocalDate(isoDate);
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    if (parsedDate && parsedDate.getTime() < today.getTime()) {
-      setDateError('Past dates are not allowed. Select today or a future date.');
-      return;
-    }
-
-    setDateError('');
-    updateHearingMutation.mutate({
-      hearing: isoDate,
-      hearingTime: editHearingTime.trim() || '10:00 AM',
-      urgent: editUrgent,
-      personalNotes: editPersonalNotes.trim(),
-    });
-  };
-
-  const {
-    data: caseItem,
-    isLoading,
-    isError,
-    error,
-    refetch,
-  } = useQuery({
-    queryKey: ['case-detail', caseId],
-    queryFn: () => casesService.getCaseById(caseId || ''),
-  });
-
-  const {
-    data: caseDocuments = [],
-    isLoading: isDocsLoading,
-  } = useQuery({
-    queryKey: ['case-documents', caseId],
-    queryFn: () => documentsService.getDocumentsByCase(caseId || ''),
-    enabled: Boolean(caseId),
-  });
-
-  const {
-    data: linkedClient,
-    isLoading: isClientLoading,
-  } = useQuery({
-    queryKey: ['client', caseItem?.clientId],
-    queryFn: () => clientsService.getClientById(caseItem!.clientId!),
-    enabled: Boolean(caseItem?.clientId),
   });
 
   const updateCaseClientMutation = useMutation({
@@ -185,16 +351,23 @@ export default function CaseDetailScreen() {
       queryClient.invalidateQueries({ queryKey: ['cases'] });
       queryClient.invalidateQueries({ queryKey: ['clients'] });
       if (oldClientId) {
-        queryClient.invalidateQueries({ queryKey: ['client-cases', oldClientId] });
+        queryClient.invalidateQueries({
+          queryKey: ['client-cases', oldClientId],
+        });
       }
       if (newClientId) {
-        queryClient.invalidateQueries({ queryKey: ['client-cases', newClientId] });
+        queryClient.invalidateQueries({
+          queryKey: ['client-cases', newClientId],
+        });
       }
       setPendingClientChange(null);
       setConfirmRemoveClient(false);
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Unable to update client association.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to update client association.';
       Alert.alert('Client Update Failed', msg);
     },
   });
@@ -205,16 +378,26 @@ export default function CaseDetailScreen() {
       queryClient.invalidateQueries({ queryKey: ['cases'] });
       queryClient.invalidateQueries({ queryKey: ['clients'] });
       if (caseItem?.clientId) {
-        queryClient.invalidateQueries({ queryKey: ['client-cases', caseItem.clientId] });
+        queryClient.invalidateQueries({
+          queryKey: ['client-cases', caseItem.clientId],
+        });
       }
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
+      setDeleteVisible(false);
       if (Platform.OS === 'web') {
         router.back();
       } else {
-        Alert.alert('Case Deleted', 'The case has been removed from practice records.', [
-          { text: 'OK', onPress: () => router.back() },
-        ]);
+        Alert.alert(
+          'Case Deleted',
+          'The case has been removed from practice records.',
+          [{ text: 'OK', onPress: () => router.back() }]
+        );
       }
+    },
+    onError: (err: unknown) => {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to delete case.';
+      Alert.alert('Delete Failed', msg);
     },
   });
 
@@ -226,10 +409,15 @@ export default function CaseDetailScreen() {
       queryClient.invalidateQueries({ queryKey: ['cases'] });
       queryClient.invalidateQueries({ queryKey: ['clients'] });
       if (caseItem?.clientId) {
-        queryClient.invalidateQueries({ queryKey: ['client-cases', caseItem.clientId] });
+        queryClient.invalidateQueries({
+          queryKey: ['client-cases', caseItem.clientId],
+        });
       }
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
-      Alert.alert('Status Updated', `Case marked as ${updated.status?.toUpperCase()}.`);
+      Alert.alert(
+        'Status Updated',
+        `Case marked as ${updated.status?.toUpperCase()}.`
+      );
     },
     onError: (err: Error) => {
       Alert.alert('Status Update Failed', err.message);
@@ -258,10 +446,14 @@ export default function CaseDetailScreen() {
       queryClient.invalidateQueries({ queryKey: ['case-documents', caseId] });
       queryClient.invalidateQueries({ queryKey: ['documents'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
-      Alert.alert('Document Uploaded', `"${newDoc.name}" has been linked exclusively to ${caseItem?.number}.`);
+      Alert.alert(
+        'Document Uploaded',
+        `"${newDoc.name}" has been linked exclusively to ${caseItem?.number}.`
+      );
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Failed to upload document.';
+      const msg =
+        err instanceof Error ? err.message : 'Failed to upload document.';
       Alert.alert('Upload Failed', msg);
     },
   });
@@ -275,10 +467,14 @@ export default function CaseDetailScreen() {
       queryClient.invalidateQueries({ queryKey: ['documents'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
       setDocToDelete(null);
-      Alert.alert('Document Removed', 'The document has been removed from this case dossier.');
+      Alert.alert(
+        'Document Removed',
+        'The document has been removed from this case dossier.'
+      );
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Failed to delete document.';
+      const msg =
+        err instanceof Error ? err.message : 'Failed to delete document.';
       Alert.alert('Deletion Failed', msg);
     },
   });
@@ -299,10 +495,57 @@ export default function CaseDetailScreen() {
       setDocToVerify(null);
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : 'Could not update document verification status.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Could not update document verification status.';
       Alert.alert('Status Update Failed', msg);
     },
   });
+
+  const openRescheduleModal = useCallback(() => {
+    if (!caseItem) return;
+    const initialDate =
+      caseItem.hearing && caseItem.hearing !== 'None'
+        ? parseHearingDateToIso(caseItem.hearing) || caseItem.hearing
+        : '';
+    setEditHearingDate(initialDate);
+    setEditHearingTime(caseItem.hearingTime || '10:00 AM');
+    setEditUrgent(Boolean(caseItem.urgent));
+    setEditPersonalNotes(caseItem.personalNotes || '');
+    setDateError('');
+    setRescheduleModalVisible(true);
+  }, [caseItem]);
+
+  const handleSaveSchedule = () => {
+    const rawDate = editHearingDate.trim();
+    if (!rawDate) {
+      setDateError('Please select a hearing date.');
+      return;
+    }
+    const isoDate = parseHearingDateToIso(rawDate);
+    if (!isoDate) {
+      setDateError('Please select a valid date.');
+      return;
+    }
+    const parsedDate = hearingIsoToLocalDate(isoDate);
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if (parsedDate && parsedDate.getTime() < today.getTime()) {
+      setDateError(
+        'Past dates are not allowed. Select today or a future date.'
+      );
+      return;
+    }
+
+    setDateError('');
+    updateHearingMutation.mutate({
+      hearing: isoDate,
+      hearingTime: editHearingTime.trim() || '10:00 AM',
+      urgent: editUrgent,
+      personalNotes: editPersonalNotes.trim(),
+    });
+  };
 
   const handlePickDocument = async () => {
     try {
@@ -326,7 +569,8 @@ export default function CaseDetailScreen() {
         });
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Could not select document.';
+      const msg =
+        err instanceof Error ? err.message : 'Could not select document.';
       Alert.alert('File Selection Error', msg);
     }
   };
@@ -338,7 +582,8 @@ export default function CaseDetailScreen() {
     try {
       await documentsService.viewDocument(docItem);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Could not open document viewer.';
+      const msg =
+        err instanceof Error ? err.message : 'Could not open document viewer.';
       Alert.alert('Unable to Open Document', msg);
     } finally {
       setActionLoadingId(null);
@@ -356,7 +601,10 @@ export default function CaseDetailScreen() {
         Alert.alert('Download Initiated', res.message);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Could not download or share document.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Could not download or share document.';
       Alert.alert('Download / Share Failed', msg);
     } finally {
       setActionLoadingId(null);
@@ -364,16 +612,31 @@ export default function CaseDetailScreen() {
     }
   };
 
-  const getDocIcon = (type: string) => {
-    const t = type.toUpperCase();
-    if (t === 'PDF') {
-      return <FileText size={18} color={colors.primary} />;
-    }
-    if (['JPG', 'JPEG', 'PNG'].includes(t)) {
-      return <ImageIcon size={18} color={colors.warning} />;
-    }
-    return <File size={18} color={colors.info} />;
+  const handleCall = (phone?: string) => {
+    const cleaned = phone?.trim();
+    if (!cleaned) return;
+    Linking.openURL(`tel:${cleaned}`).catch(() => {});
   };
+
+  const handleEmail = (email?: string) => {
+    const cleaned = email?.trim();
+    if (!cleaned) return;
+    Linking.openURL(`mailto:${cleaned}`).catch(() => {});
+  };
+
+  const docStats = useMemo(() => {
+    let verified = 0;
+    let rectify = 0;
+    for (const d of caseDocuments) {
+      if (d.verificationStatus === 'Verified') verified += 1;
+      else if (d.verificationStatus === 'Needs rectification') rectify += 1;
+    }
+    return {
+      total: caseDocuments.length,
+      verified,
+      rectify,
+    };
+  }, [caseDocuments]);
 
   if (isLoading) {
     return (
@@ -389,467 +652,1044 @@ export default function CaseDetailScreen() {
         <ErrorState
           title="Case Not Found"
           message={error?.message || 'Could not locate case file records.'}
-          onRetry={() => refetch()}
+          onRetry={() => {
+            void refetch();
+          }}
         />
       </ScreenContainer>
     );
   }
 
+  const isDisposed = caseItem.status === 'disposed';
+  const isArchived = caseItem.status === 'archived';
+  const isUrgent = Boolean(caseItem.urgent && !isDisposed && !isArchived);
+  const statusLabel = caseItem.status
+    ? caseItem.status.toUpperCase()
+    : 'ACTIVE';
+  const hearingStub = getHearingStubMeta(caseItem.hearing);
+  const hasHearing = Boolean(hearingStub);
+  const highlightHearing = Boolean(isUrgent || hearingStub?.isSoon);
+
+  const clientDisplayName =
+    linkedClient?.name || caseItem.clientName || 'Client record unavailable';
+  const clientPhone = linkedClient?.phone || caseItem.clientPhone;
+  const clientEmail = linkedClient?.email;
+  const clientAvatarTone = getAvatarTone(
+    clientDisplayName || caseItem.clientId || 'client'
+  );
+  const judgeInitial =
+    caseItem.judgeInit ||
+    caseItem.judge?.trim().charAt(0).toUpperCase() ||
+    'J';
+
+  const dockBottomPad = Math.max(insets.bottom, 12);
+
   return (
-    <ScreenContainer scrollable>
-      <AppHeader
-        title={caseItem.number}
-        subtitle="Case Proceedings Dossier"
-        showBack
-        rightAction={
+    <ScreenContainer>
+      <View style={[styles.root, isTablet && styles.tabletShell]}>
+        {/* Minimal Editorial Top Bar */}
+        <View style={styles.topBar}>
           <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={() => router.back()}
+            style={styles.navCircleBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <ChevronLeft
+              size={20}
+              color={colors.textPrimary}
+            />
+          </TouchableOpacity>
+
+          <View style={styles.topTitleCol}>
+            <Text style={styles.topKicker}>CASE DOSSIER</Text>
+            <Text
+              style={styles.topCaseNo}
+              numberOfLines={1}
+              ellipsizeMode="middle"
+            >
+              {caseItem.number}
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            activeOpacity={0.75}
             onPress={() => setDeleteVisible(true)}
-            style={styles.headerDeleteBtn}
+            style={styles.navDeleteBtn}
+            accessibilityRole="button"
             accessibilityLabel="Delete Case"
           >
             <Trash2 size={18} color={colors.danger} />
           </TouchableOpacity>
-        }
-      />
+        </View>
 
-      {/* Hero Case Summary Card (Reference Image 2 Detail Hero) */}
-      <AppCard variant="hero" style={{ marginBottom: spacing.md }}>
-        <View style={styles.headerRow}>
-          <Text
-            style={[
-              styles.caseTitle,
-              { color: colors.textInverse, fontSize: typography.sizes.headingSm, lineHeight: 26 },
-            ]}
-          >
-            {caseItem.title}
-          </Text>
-          {caseItem.urgent ? (
-            <StatusBadge label="Urgent" variant="urgent" showDot />
-          ) : (
-            <StatusBadge
-              label={caseItem.status ? caseItem.status.toUpperCase() : 'ACTIVE'}
-              variant="active"
-              showDot
+        {/* Scrollable Dossier Content */}
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: 92 + dockBottomPad },
+          ]}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching || isDocsRefetching}
+              onRefresh={handleRefresh}
+              colors={[colors.primaryDark]}
+              tintColor={colors.primaryDark}
             />
-          )}
-        </View>
-        <Text style={[styles.caseType, { color: colors.lavenderSoft, marginTop: 4 }]}>
-          {caseItem.type} · {caseItem.court}
-        </Text>
-      </AppCard>
-
-      {/* 3-Column Compact Summary Tiles */}
-      <View
-        style={{
-          flexDirection: 'row',
-          gap: spacing.sm,
-          marginBottom: spacing.md,
-        }}
-      >
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: colors.card,
-            borderRadius: radii.lg,
-            borderWidth: 1,
-            borderColor: colors.border,
-            padding: spacing.md,
-            alignItems: 'center',
-            ...shadows.sm,
-          }}
+          }
         >
-          <Calendar size={16} color={colors.primaryDark} />
-          <Text
-            style={{
-              fontSize: typography.sizes.bodySm,
-              fontWeight: typography.weights.bold,
-              color: colors.textPrimary,
-              marginTop: 6,
-            }}
-            numberOfLines={1}
-          >
-            {caseItem.hearing && caseItem.hearing !== 'None'
-              ? formatReadableDate(caseItem.hearing)
-              : 'Unset'}
-          </Text>
-          <Text style={{ fontSize: typography.sizes.micro, color: colors.textSecondary, marginTop: 2 }}>
-            Next Hearing
-          </Text>
-        </View>
+          {/* Sculpted Dark-Plum Dossier Hero Card */}
+          <View style={[styles.heroCard, isCompact && styles.heroCardCompact]}>
+            <View style={styles.heroGlowTop} pointerEvents="none" />
+            <View style={styles.heroGlowBottom} pointerEvents="none" />
 
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: colors.card,
-            borderRadius: radii.lg,
-            borderWidth: 1,
-            borderColor: colors.border,
-            padding: spacing.md,
-            alignItems: 'center',
-            ...shadows.sm,
-          }}
-        >
-          <FileText size={16} color={colors.primaryDark} />
-          <Text
-            style={{
-              fontSize: typography.sizes.bodySm,
-              fontWeight: typography.weights.bold,
-              color: colors.textPrimary,
-              marginTop: 6,
-            }}
-            numberOfLines={1}
-          >
-            {caseDocuments.length}
-          </Text>
-          <Text style={{ fontSize: typography.sizes.micro, color: colors.textSecondary, marginTop: 2 }}>
-            Documents
-          </Text>
-        </View>
-
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: colors.card,
-            borderRadius: radii.lg,
-            borderWidth: 1,
-            borderColor: colors.border,
-            padding: spacing.md,
-            alignItems: 'center',
-            ...shadows.sm,
-          }}
-        >
-          <Shield size={16} color={colors.primaryDark} />
-          <Text
-            style={{
-              fontSize: typography.sizes.bodySm,
-              fontWeight: typography.weights.bold,
-              color: colors.textPrimary,
-              marginTop: 6,
-            }}
-            numberOfLines={1}
-          >
-            {caseItem.status ? caseItem.status.toUpperCase() : 'ACTIVE'}
-          </Text>
-          <Text style={{ fontSize: typography.sizes.micro, color: colors.textSecondary, marginTop: 2 }}>
-            Stage
-          </Text>
-        </View>
-      </View>
-
-      {/* Court & Hearing Schedule */}
-      <AppCard title="Court Schedule">
-        <View style={styles.grid}>
-          <View style={styles.gridCol}>
-            <View style={styles.iconRow}>
-              <Building size={14} color={colors.textSecondary} />
-              <Text style={styles.label}>Court</Text>
-            </View>
-            <Text style={styles.value}>{caseItem.court}</Text>
-          </View>
-          <View style={styles.gridCol}>
-            <View style={styles.iconRow}>
-              <User size={14} color={colors.textSecondary} />
-              <Text style={styles.label}>Presiding Judge</Text>
-            </View>
-            <Text style={styles.value}>{caseItem.judge}</Text>
-          </View>
-        </View>
-
-        <View style={[styles.grid, { marginTop: spacing.md }]}>
-          <View style={styles.gridCol}>
-            <View style={styles.iconRow}>
-              <Calendar size={14} color={caseItem.urgent ? colors.danger : colors.textSecondary} />
-              <Text style={styles.label}>Next Hearing</Text>
-            </View>
-            <Text
-              style={[
-                styles.value,
-                caseItem.urgent && styles.urgentText,
-              ]}
-            >
-              {caseItem.hearing && caseItem.hearing !== 'None'
-                ? formatReadableDate(caseItem.hearing)
-                : 'None'}
-              {caseItem.hearing && caseItem.hearing !== 'None' ? ` · ${caseItem.hearingTime || '10:00 AM'}` : ''}
-            </Text>
-          </View>
-          <View style={styles.gridCol}>
-            <View style={styles.iconRow}>
-              <Shield size={14} color={colors.textSecondary} />
-              <Text style={styles.label}>Status</Text>
-            </View>
-            <Text style={styles.value}>
-              {caseItem.status ? caseItem.status.toUpperCase() : 'ACTIVE'}
-            </Text>
-          </View>
-        </View>
-
-        {caseItem.personalNotes ? (
-          <View style={styles.dossierNotesBox}>
-            <View style={styles.iconRow}>
-              <Lock size={12} color={colors.primary} />
-              <Text style={styles.dossierNotesLabel}>Advocate's Private Notes</Text>
-            </View>
-            <Text style={styles.dossierNotesText}>{caseItem.personalNotes}</Text>
-          </View>
-        ) : null}
-
-        <TouchableOpacity
-          style={styles.rescheduleActionBtn}
-          onPress={() => {
-            const initialDate = caseItem.hearing && caseItem.hearing !== 'None'
-              ? (parseHearingDateToIso(caseItem.hearing) || caseItem.hearing)
-              : '';
-            setEditHearingDate(initialDate);
-            setEditHearingTime(caseItem.hearingTime || '10:00 AM');
-            setEditUrgent(Boolean(caseItem.urgent));
-            setEditPersonalNotes(caseItem.personalNotes || '');
-            setDateError('');
-            setRescheduleModalVisible(true);
-          }}
-          activeOpacity={0.8}
-        >
-          <Calendar size={14} color={colors.primary} style={{ marginRight: 6 }} />
-          <Text style={styles.rescheduleActionBtnText}>
-            {caseItem.hearing && caseItem.hearing !== 'None'
-              ? 'Reschedule / Edit Hearing'
-              : '+ Schedule Hearing Date'}
-          </Text>
-        </TouchableOpacity>
-      </AppCard>
-
-      {/* Client Information Card */}
-      <AppCard title="Client Information">
-        {caseItem.clientId ? (
-          isClientLoading ? (
-            <View style={styles.clientLoadingRow}>
-              <ActivityIndicator size="small" color={colors.primary} />
-              <Text style={styles.clientLoadingText}>Loading client details...</Text>
-            </View>
-          ) : (
-            <View>
-              <Text style={styles.clientNameHeading}>
-                {linkedClient?.name || caseItem.clientName || 'Client record unavailable'}
-              </Text>
-
-              {!linkedClient ? (
-                <Text style={styles.clientMissingNote}>
-                  This client record is no longer in your directory. You can reassign or remove the link below.
+            <View style={styles.heroMetaTop}>
+              <View
+                style={[
+                  styles.heroStatusPill,
+                  isUrgent
+                    ? styles.heroStatusUrgent
+                    : isDisposed || isArchived
+                    ? styles.heroStatusMuted
+                    : styles.heroStatusActive,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.heroStatusDot,
+                    isUrgent
+                      ? styles.dotUrgent
+                      : isDisposed || isArchived
+                      ? styles.dotMuted
+                      : styles.dotActive,
+                  ]}
+                />
+                <Text style={styles.heroStatusText}>
+                  {isUrgent ? 'URGENT' : statusLabel}
                 </Text>
-              ) : null}
+              </View>
 
-              {(linkedClient?.phone || caseItem.clientPhone) ? (
-                <View style={styles.clientMetaRow}>
-                  <Phone size={14} color={colors.textSecondary} />
-                  <Text style={styles.clientMetaValue}>
-                    {linkedClient?.phone || caseItem.clientPhone}
+              {Boolean(caseItem.type) && (
+                <View style={styles.heroTypeChip}>
+                  <Text style={styles.heroTypeText} numberOfLines={1}>
+                    {caseItem.type}
                   </Text>
                 </View>
-              ) : null}
+              )}
+            </View>
 
-              {linkedClient?.email ? (
-                <View style={styles.clientMetaRow}>
-                  <Mail size={14} color={colors.textSecondary} />
-                  <Text style={styles.clientMetaValue}>{linkedClient.email}</Text>
-                </View>
-              ) : null}
+            <Text
+              style={[
+                styles.heroTitle,
+                isCompact && styles.heroTitleCompact,
+              ]}
+            >
+              {caseItem.title}
+            </Text>
 
-              <View style={styles.clientActionsRow}>
-                {linkedClient ? (
-                  <Button
-                    title="View Client"
-                    variant="outline"
-                    size="sm"
-                    leftIcon={<ExternalLink size={14} color={colors.primary} />}
-                    onPress={() => router.push(`/clients/${encodeURIComponent(linkedClient.id)}`)}
-                    style={{ flex: 1 }}
-                  />
-                ) : null}
-                <Button
-                  title="Change Client"
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<Edit3 size={14} color={colors.primary} />}
-                  onPress={() => setClientPickerVisible(true)}
-                  style={{ flex: 1 }}
-                />
-                <TouchableOpacity
-                  style={styles.removeClientBtn}
-                  onPress={() => setConfirmRemoveClient(true)}
-                  accessibilityLabel="Remove client association"
-                >
-                  <UserX size={16} color={colors.danger} />
-                </TouchableOpacity>
+            <View style={styles.heroCourtRow}>
+              <Building2
+                size={13}
+                color={colors.lavenderSoft}
+              />
+              <Text style={styles.heroCourtText} numberOfLines={1}>
+                {caseItem.court}
+              </Text>
+            </View>
+
+            {/* Integrated 3-Column Hairline Metrics */}
+            <View style={styles.heroStatsBar}>
+              <TouchableOpacity
+                activeOpacity={0.75}
+                style={styles.heroStatCell}
+                onPress={openRescheduleModal}
+                accessibilityRole="button"
+                accessibilityLabel="Edit next hearing date"
+              >
+                <Text style={styles.heroStatLabel}>NEXT HEARING</Text>
+                <Text style={styles.heroStatValue} numberOfLines={1}>
+                  {hasHearing ? hearingStub!.readable : 'Unset'}
+                </Text>
+              </TouchableOpacity>
+
+              <View style={styles.heroStatDivider} />
+
+              <TouchableOpacity
+                activeOpacity={0.75}
+                style={styles.heroStatCell}
+                onPress={() => setActiveTab('documents')}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${caseDocuments.length} documents`}
+              >
+                <Text style={styles.heroStatLabel}>DOCUMENTS</Text>
+                <Text style={styles.heroStatValue} numberOfLines={1}>
+                  {caseDocuments.length}{' '}
+                  {caseDocuments.length === 1 ? 'file' : 'files'}
+                </Text>
+              </TouchableOpacity>
+
+              <View style={styles.heroStatDivider} />
+
+              <View style={styles.heroStatCell}>
+                <Text style={styles.heroStatLabel}>STAGE</Text>
+                <Text style={styles.heroStatValue} numberOfLines={1}>
+                  {statusLabel}
+                </Text>
               </View>
             </View>
-          )
-        ) : (
-          <View style={styles.unassignedClientBox}>
-            <Text style={styles.unassignedClientText}>No client assigned</Text>
-            <Button
-              title="Edit Client"
-              variant="outline"
-              size="sm"
-              leftIcon={<Edit3 size={14} color={colors.primary} />}
-              onPress={() => setClientPickerVisible(true)}
-            />
           </View>
-        )}
-      </AppCard>
 
-      {/* Parties Involved */}
-      <AppCard title="Parties & Counsel">
-        <View style={styles.partyItem}>
-          <Text style={styles.partyRole}>Petitioner / Appellant</Text>
-          <Text style={styles.partyName}>
-            {caseItem.parties?.petitioner || 'Arjun Singh & Associates'}
-          </Text>
-        </View>
-        <View style={[styles.partyItem, { marginTop: spacing.md }]}>
-          <Text style={styles.partyRole}>Respondent</Text>
-          <Text style={styles.partyName}>
-            {caseItem.parties?.respondent || 'Global Logistics Ltd.'}
-          </Text>
-        </View>
-      </AppCard>
+          {/* Segmented Switcher (Overview vs Documents) */}
+          <View style={styles.segmentTrack}>
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={() => setActiveTab('overview')}
+              style={[
+                styles.segmentItem,
+                activeTab === 'overview' && styles.segmentItemActive,
+              ]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'overview' }}
+            >
+              <LayoutGrid
+                size={14}
+                color={
+                  activeTab === 'overview'
+                    ? colors.primaryDark
+                    : colors.textSecondary
+                }
+              />
+              <Text
+                style={[
+                  styles.segmentText,
+                  activeTab === 'overview' && styles.segmentTextActive,
+                ]}
+              >
+                Overview
+              </Text>
+            </TouchableOpacity>
 
-      {/* Case-Specific Documents Section */}
-      <AppCard
-        title="Case Documents"
-        subtitle={`Attached filings for ${caseItem.number}`}
-      >
-        <View style={styles.docHeaderActions}>
-          <Button
-            title="Upload Document"
-            size="sm"
-            isLoading={uploadDocMutation.isPending}
-            disabled={uploadDocMutation.isPending}
-            leftIcon={<Upload size={14} color={colors.primaryForeground} />}
-            onPress={handlePickDocument}
-          />
-        </View>
-
-        {isDocsLoading ? (
-          <View style={styles.docsLoadingBox}>
-            <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={styles.docsLoadingText}>Loading case documents...</Text>
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={() => setActiveTab('documents')}
+              style={[
+                styles.segmentItem,
+                activeTab === 'documents' && styles.segmentItemActive,
+              ]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'documents' }}
+            >
+              <FolderOpen
+                size={15}
+                color={
+                  activeTab === 'documents'
+                    ? colors.primaryDark
+                    : colors.textSecondary
+                }
+              />
+              <Text
+                style={[
+                  styles.segmentText,
+                  activeTab === 'documents' && styles.segmentTextActive,
+                ]}
+              >
+                Documents
+              </Text>
+              <View
+                style={[
+                  styles.segmentBadge,
+                  activeTab === 'documents' && styles.segmentBadgeActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.segmentBadgeText,
+                    activeTab === 'documents' && styles.segmentBadgeTextActive,
+                  ]}
+                >
+                  {caseDocuments.length}
+                </Text>
+              </View>
+            </TouchableOpacity>
           </View>
-        ) : caseDocuments.length === 0 ? (
-          <View style={styles.docsEmptyBox}>
-            <FileText size={32} color={colors.textTertiary} style={{ marginBottom: spacing.xs }} />
-            <Text style={styles.docsEmptyTitle}>No Documents Attached</Text>
-            <Text style={styles.docsEmptySubtitle}>
-              Upload petitions, affidavits, summons, or evidence specific to this case matter.
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.docsList}>
-            {caseDocuments.map((docItem) => {
-              const isItemBusy = actionLoadingId === docItem.id;
-              return (
-                <View key={docItem.id} style={styles.docRow}>
-                  <View style={styles.docIconWrapper}>
-                    {getDocIcon(docItem.type)}
-                  </View>
-                  <View style={styles.docInfoCol}>
-                    <Text style={styles.docName} numberOfLines={1} ellipsizeMode="middle">
-                      {docItem.name}
-                    </Text>
-                    <Text style={styles.docMeta}>
-                      {docItem.type} · {docItem.size} · {docItem.date}
-                    </Text>
 
-                    {/* Verification Status Control */}
-                    <TouchableOpacity
-                      activeOpacity={0.7}
-                      onPress={() => setDocToVerify(docItem)}
-                      style={[
-                        styles.statusPill,
-                        docItem.verificationStatus === 'Verified' && styles.statusPillVerified,
-                        docItem.verificationStatus === 'Needs rectification' && styles.statusPillRectify,
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Verification status: ${docItem.verificationStatus || 'Not reviewed'}. Tap to change.`}
-                    >
-                      {docItem.verificationStatus === 'Verified' ? (
-                        <CheckCircle2 size={12} color={colors.success} />
-                      ) : docItem.verificationStatus === 'Needs rectification' ? (
-                        <AlertCircle size={12} color={colors.warning} />
-                      ) : (
-                        <Clock size={12} color={colors.textTertiary} />
-                      )}
+          {activeTab === 'overview' ? (
+            <View style={styles.tabBody}>
+              {/* 1. Next Hearing Ticket Spotlight */}
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionLabel}>HEARING SCHEDULE</Text>
+              </View>
+
+              <TouchableOpacity
+                activeOpacity={0.82}
+                onPress={openRescheduleModal}
+                style={[
+                  styles.hearingTicket,
+                  highlightHearing && styles.hearingTicketUrgent,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  hasHearing
+                    ? 'Reschedule or edit hearing'
+                    : 'Schedule hearing date'
+                }
+              >
+                <View
+                  style={[
+                    styles.ticketStub,
+                    highlightHearing
+                      ? styles.ticketStubUrgent
+                      : hasHearing
+                      ? styles.ticketStubDefault
+                      : styles.ticketStubEmpty,
+                  ]}
+                >
+                  {hasHearing ? (
+                    <>
                       <Text
                         style={[
-                          styles.statusPillText,
-                          docItem.verificationStatus === 'Verified' && styles.statusTextVerified,
-                          docItem.verificationStatus === 'Needs rectification' && styles.statusTextRectify,
+                          styles.stubMonth,
+                          highlightHearing
+                            ? styles.textUrgent
+                            : styles.textPlum,
                         ]}
                       >
-                        {docItem.verificationStatus || 'Not reviewed'}
+                        {hearingStub!.month}
                       </Text>
-                    </TouchableOpacity>
+                      <Text
+                        style={[
+                          styles.stubDay,
+                          highlightHearing
+                            ? styles.textUrgent
+                            : styles.textDark,
+                        ]}
+                      >
+                        {hearingStub!.day}
+                      </Text>
+                      <View
+                        style={[
+                          styles.stubTagPill,
+                          highlightHearing
+                            ? styles.stubTagUrgent
+                            : styles.stubTagDefault,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.stubTagText,
+                            highlightHearing
+                              ? styles.textUrgent
+                              : styles.textPlum,
+                          ]}
+                        >
+                          {hearingStub!.tag}
+                        </Text>
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <Calendar
+                        size={19}
+                        color={colors.textTertiary}
+                      />
+                      <Text style={styles.stubEmptyText}>UNSET</Text>
+                    </>
+                  )}
+                </View>
+
+                <View style={styles.ticketDivider} />
+
+                <View style={styles.ticketRight}>
+                  <View style={styles.ticketRightTop}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.ticketHeading} numberOfLines={1}>
+                        {hasHearing
+                          ? hearingStub!.readable
+                          : 'No hearing scheduled'}
+                      </Text>
+                      <View style={styles.ticketTimeRow}>
+                        <Clock
+                          size={13}
+                          color={
+                            highlightHearing
+                              ? colors.danger
+                              : colors.textSecondary
+                          }
+                        />
+                        <Text
+                          style={[
+                            styles.ticketTimeText,
+                            highlightHearing && styles.textUrgent,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {hasHearing
+                            ? caseItem.hearingTime || '10:00 AM'
+                            : 'Tap to add date & reminder'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.ticketEditPill}>
+                      <Pencil
+                        size={13}
+                        color={colors.primaryDark}
+                      />
+                      <Text style={styles.ticketEditText}>
+                        {hasHearing ? 'Edit' : 'Set'}
+                      </Text>
+                    </View>
                   </View>
-                  <View style={styles.docActionsCol}>
-                    {/* View Button */}
-                    <TouchableOpacity
-                      onPress={() => handleViewDoc(docItem)}
-                      disabled={isItemBusy}
-                      style={styles.actionIconBtn}
-                      accessibilityLabel={`View ${docItem.name}`}
-                    >
-                      {isItemBusy && actionType === 'view' ? (
-                        <ActivityIndicator size="small" color={colors.primary} />
-                      ) : (
-                        <Eye size={17} color={colors.primary} />
-                      )}
-                    </TouchableOpacity>
 
-                    {/* Download / Share Button */}
-                    <TouchableOpacity
-                      onPress={() => handleDownloadAndShare(docItem)}
-                      disabled={isItemBusy}
-                      style={styles.actionIconBtn}
-                      accessibilityLabel={`Download or share ${docItem.name}`}
-                    >
-                      {isItemBusy && actionType === 'download' ? (
-                        <ActivityIndicator size="small" color={colors.primary} />
-                      ) : (
-                        <Share2 size={17} color={colors.textSecondary} />
-                      )}
-                    </TouchableOpacity>
+                  {isUrgent && hasHearing && (
+                    <View style={styles.priorityNoteRow}>
+                      <AlertCircle
+                        size={12}
+                        color={colors.danger}
+                      />
+                      <Text style={styles.priorityNoteText}>
+                        Priority / urgent hearing flagged
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </TouchableOpacity>
 
-                    {/* Delete Button */}
-                    <TouchableOpacity
-                      onPress={() => setDocToDelete(docItem)}
-                      disabled={isItemBusy}
-                      style={styles.actionIconBtn}
-                      accessibilityLabel={`Delete ${docItem.name}`}
-                    >
-                      <Trash2 size={17} color={colors.danger} />
-                    </TouchableOpacity>
+              {/* 2. Court & Bench Details */}
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionLabel}>COURT & BENCH</Text>
+              </View>
+
+              <View style={styles.surfaceCard}>
+                <View style={styles.detailRow}>
+                  <View style={styles.detailIconBox}>
+                    <Building2
+                      size={16}
+                      color={colors.primaryDark}
+                    />
+                  </View>
+                  <View style={styles.detailContent}>
+                    <Text style={styles.detailLabel}>Court Complex</Text>
+                    <Text style={styles.detailValue}>{caseItem.court}</Text>
                   </View>
                 </View>
-              );
-            })}
-          </View>
-        )}
-      </AppCard>
 
-      {/* Case Management Actions */}
-      <View style={styles.actionButtons}>
-        <Button
-          title={caseItem.status === 'disposed' ? 'Reopen Case' : 'Mark Disposed'}
-          variant="outline"
-          isLoading={updateStatusMutation.isPending}
-          disabled={updateStatusMutation.isPending}
-          onPress={() =>
-            updateStatusMutation.mutate(caseItem.status === 'disposed' ? 'active' : 'disposed')
-          }
-          style={{ flex: 1 }}
-        />
+                <View style={styles.hairlineDivider} />
+
+                <View style={styles.detailRow}>
+                  <View style={styles.judgeMonogramBox}>
+                    <Text style={styles.judgeMonogramText}>{judgeInitial}</Text>
+                  </View>
+                  <View style={styles.detailContent}>
+                    <Text style={styles.detailLabel}>Presiding Judge</Text>
+                    <Text style={styles.detailValue}>{caseItem.judge}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.hairlineDivider} />
+
+                <View style={styles.detailRow}>
+                  <View style={styles.detailIconBox}>
+                    <ShieldCheck
+                      size={16}
+                      color={colors.primaryDark}
+                    />
+                  </View>
+                  <View style={styles.detailContent}>
+                    <Text style={styles.detailLabel}>Proceeding Stage</Text>
+                    <Text style={styles.detailValue}>{statusLabel}</Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* 3. Confidential Advocate Notes */}
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionTitleWithIcon}>
+                  <Lock
+                    size={11}
+                    color={colors.primaryDark}
+                  />
+                  <Text style={styles.sectionLabel}>ADVOCATE NOTES</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={openRescheduleModal}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Text style={styles.sectionActionText}>
+                    {caseItem.personalNotes ? 'Edit' : 'Add Note'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity
+                activeOpacity={0.82}
+                onPress={openRescheduleModal}
+                style={styles.notesCard}
+                accessibilityRole="button"
+                accessibilityLabel="Edit private advocate notes"
+              >
+                <View style={styles.notesCardTop}>
+                  <View style={styles.privateBadge}>
+                    <EyeOff
+                      size={11}
+                      color={colors.primaryDark}
+                    />
+                    <Text style={styles.privateBadgeText}>
+                      Confidential · Counsel Only
+                    </Text>
+                  </View>
+                </View>
+                {caseItem.personalNotes ? (
+                  <Text style={styles.notesBodyText}>
+                    {caseItem.personalNotes}
+                  </Text>
+                ) : (
+                  <Text style={styles.notesPlaceholder}>
+                    Tap to jot down hearing strategy, arguments, or confidential
+                    client reminders.
+                  </Text>
+                )}
+              </TouchableOpacity>
+
+              {/* 4. Linked Client Card */}
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionLabel}>CLIENT RECORD</Text>
+              </View>
+
+              <View style={styles.surfaceCard}>
+                {caseItem.clientId ? (
+                  isClientLoading ? (
+                    <View style={styles.clientLoadingRow}>
+                      <ActivityIndicator
+                        size="small"
+                        color={colors.primaryDark}
+                      />
+                      <Text style={styles.clientLoadingText}>
+                        Loading client details...
+                      </Text>
+                    </View>
+                  ) : (
+                    <View>
+                      <View style={styles.clientHeaderRow}>
+                        <View
+                          style={[
+                            styles.clientAvatar,
+                            {
+                              backgroundColor: clientAvatarTone.bg,
+                              borderColor: clientAvatarTone.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.clientAvatarText,
+                              { color: clientAvatarTone.text },
+                            ]}
+                          >
+                            {getInitials(clientDisplayName)}
+                          </Text>
+                        </View>
+
+                        <View style={styles.clientHeaderInfo}>
+                          <Text style={styles.clientNameText} numberOfLines={1}>
+                            {clientDisplayName}
+                          </Text>
+                          {clientPhone ? (
+                            <Text style={styles.clientMetaLine} numberOfLines={1}>
+                              {clientPhone}
+                            </Text>
+                          ) : null}
+                          {clientEmail ? (
+                            <Text style={styles.clientMetaLine} numberOfLines={1}>
+                              {clientEmail}
+                            </Text>
+                          ) : null}
+                        </View>
+
+                        <TouchableOpacity
+                          style={styles.unlinkCircleBtn}
+                          onPress={() => setConfirmRemoveClient(true)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Remove client association"
+                        >
+                          <UserMinus
+                            size={15}
+                            color={colors.danger}
+                          />
+                        </TouchableOpacity>
+                      </View>
+
+                      {!linkedClient && (
+                        <View style={styles.missingClientBanner}>
+                          <AlertTriangle
+                            size={14}
+                            color={colors.warningForeground}
+                          />
+                          <Text style={styles.missingClientText}>
+                            This client record is no longer in your directory.
+                            Reassign or unlink below.
+                          </Text>
+                        </View>
+                      )}
+
+                      <View style={styles.clientPillRow}>
+                        {Boolean(clientPhone) && (
+                          <TouchableOpacity
+                            style={styles.clientPillBtn}
+                            onPress={() => handleCall(clientPhone)}
+                            activeOpacity={0.75}
+                          >
+                            <Phone
+                              size={13}
+                              color={colors.primaryDark}
+                            />
+                            <Text style={styles.clientPillText}>Call</Text>
+                          </TouchableOpacity>
+                        )}
+
+                        {Boolean(clientEmail) && (
+                          <TouchableOpacity
+                            style={styles.clientPillBtn}
+                            onPress={() => handleEmail(clientEmail)}
+                            activeOpacity={0.75}
+                          >
+                            <Mail
+                              size={13}
+                              color={colors.primaryDark}
+                            />
+                            <Text style={styles.clientPillText}>Email</Text>
+                          </TouchableOpacity>
+                        )}
+
+                        {linkedClient && (
+                          <TouchableOpacity
+                            style={styles.clientPillBtn}
+                            onPress={() =>
+                              router.push(
+                                `/clients/${encodeURIComponent(linkedClient.id)}`
+                              )
+                            }
+                            activeOpacity={0.75}
+                          >
+                            <ExternalLink
+                              size={13}
+                              color={colors.primaryDark}
+                            />
+                            <Text style={styles.clientPillText}>Profile</Text>
+                          </TouchableOpacity>
+                        )}
+
+                        <TouchableOpacity
+                          style={[styles.clientPillBtn, styles.clientPillMuted]}
+                          onPress={() => setClientPickerVisible(true)}
+                          activeOpacity={0.75}
+                        >
+                          <ArrowLeftRight
+                            size={13}
+                            color={colors.textPrimary}
+                          />
+                          <Text style={styles.clientPillMutedText}>Change</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  )
+                ) : (
+                  <View style={styles.unassignedRow}>
+                    <View style={styles.unassignedLeft}>
+                      <View style={styles.unassignedIconBox}>
+                        <UserPlus
+                          size={17}
+                          color={colors.textSecondary}
+                        />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.unassignedTitle}>
+                          No client assigned
+                        </Text>
+                        <Text style={styles.unassignedSub}>
+                          Link a party from your directory
+                        </Text>
+                      </View>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.assignClientBtn}
+                      onPress={() => setClientPickerVisible(true)}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.assignClientBtnText}>Assign</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+
+              {/* 5. Parties & Counsel (Opposing Sides Layout) */}
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionLabel}>PARTIES & COUNSEL</Text>
+              </View>
+
+              <View style={styles.surfaceCard}>
+                <View style={styles.partyRow}>
+                  <View style={[styles.partyBadge, styles.partyBadgePetitioner]}>
+                    <Text style={styles.partyBadgeTextPet}>P</Text>
+                  </View>
+                  <View style={styles.partyContent}>
+                    <Text style={styles.partyRole}>Petitioner / Appellant</Text>
+                    <Text style={styles.partyName}>
+                      {caseItem.parties?.petitioner ||
+                        'Arjun Singh & Associates'}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.vsDividerRow}>
+                  <View style={styles.vsLine} />
+                  <View style={styles.vsPill}>
+                    <Text style={styles.vsText}>VS</Text>
+                  </View>
+                  <View style={styles.vsLine} />
+                </View>
+
+                <View style={styles.partyRow}>
+                  <View style={[styles.partyBadge, styles.partyBadgeRespondent]}>
+                    <Text style={styles.partyBadgeTextRes}>R</Text>
+                  </View>
+                  <View style={styles.partyContent}>
+                    <Text style={styles.partyRole}>Respondent</Text>
+                    <Text style={styles.partyName}>
+                      {caseItem.parties?.respondent || 'Global Logistics Ltd.'}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+          ) : (
+            /* Documents Vault Tab */
+            <View style={styles.tabBody}>
+              {/* 3-Column Filing Verification Strip */}
+              <View style={styles.docStatsCard}>
+                <View style={styles.docStatCell}>
+                  <Text style={styles.docStatVal}>{docStats.total}</Text>
+                  <Text style={styles.docStatLbl}>Total Filings</Text>
+                </View>
+                <View style={styles.docStatDivider} />
+                <View style={styles.docStatCell}>
+                  <Text
+                    style={[
+                      styles.docStatVal,
+                      docStats.verified > 0 && { color: colors.successForeground },
+                    ]}
+                  >
+                    {docStats.verified}
+                  </Text>
+                  <Text style={styles.docStatLbl}>Verified</Text>
+                </View>
+                <View style={styles.docStatDivider} />
+                <View style={styles.docStatCell}>
+                  <Text
+                    style={[
+                      styles.docStatVal,
+                      docStats.rectify > 0 && { color: colors.warningForeground },
+                    ]}
+                  >
+                    {docStats.rectify}
+                  </Text>
+                  <Text style={styles.docStatLbl}>Needs Fix</Text>
+                </View>
+              </View>
+
+              {/* Dashed Upload Zone */}
+              <TouchableOpacity
+                activeOpacity={0.8}
+                disabled={uploadDocMutation.isPending}
+                onPress={handlePickDocument}
+                style={styles.uploadZone}
+                accessibilityRole="button"
+                accessibilityLabel="Upload case document"
+              >
+                <View style={styles.uploadIconCircle}>
+                  {uploadDocMutation.isPending ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={colors.primaryDark}
+                    />
+                  ) : (
+                    <UploadCloud
+                      size={22}
+                      color={colors.primaryDark}
+                    />
+                  )}
+                </View>
+                <View style={styles.uploadTextCol}>
+                  <Text style={styles.uploadTitle}>
+                    {uploadDocMutation.isPending
+                      ? 'Uploading filing...'
+                      : 'Upload Case Document'}
+                  </Text>
+                  <Text style={styles.uploadSub} numberOfLines={1}>
+                    PDF, Word, or image · Linked to {caseItem.number}
+                  </Text>
+                </View>
+                <PlusCircle
+                  size={22}
+                  color={colors.primaryDark}
+                />
+              </TouchableOpacity>
+
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionLabel}>ATTACHED FILINGS</Text>
+              </View>
+
+              {isDocsLoading ? (
+                <View style={styles.docsStateCard}>
+                  <ActivityIndicator size="small" color={colors.primaryDark} />
+                  <Text style={styles.docsLoadingText}>
+                    Loading case documents...
+                  </Text>
+                </View>
+              ) : caseDocuments.length === 0 ? (
+                <View style={styles.docsEmptyCard}>
+                  <View style={styles.emptyDocCircle}>
+                    <FileText
+                      size={26}
+                      color={colors.textTertiary}
+                    />
+                  </View>
+                  <Text style={styles.docsEmptyTitle}>
+                    No Documents Attached
+                  </Text>
+                  <Text style={styles.docsEmptySubtitle}>
+                    Upload petitions, affidavits, summons, or evidence tied to{' '}
+                    {caseItem.number}.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.docsList}>
+                  {caseDocuments.map((docItem) => {
+                    const isItemBusy = actionLoadingId === docItem.id;
+                    const docMeta = getDocTypeStyle(docItem.type);
+                    const DocIcon = docMeta.Icon;
+                    const isVerified =
+                      docItem.verificationStatus === 'Verified';
+                    const needsFix =
+                      docItem.verificationStatus === 'Needs rectification';
+
+                    return (
+                      <View key={docItem.id} style={styles.docCard}>
+                        <View style={styles.docTopRow}>
+                          <View
+                            style={[
+                              styles.docBadgeBox,
+                              {
+                                backgroundColor: docMeta.bg,
+                                borderColor: docMeta.border,
+                              },
+                            ]}
+                          >
+                            <DocIcon
+                              size={18}
+                              color={docMeta.tint}
+                            />
+                            <Text
+                              style={[
+                                styles.docBadgeExt,
+                                { color: docMeta.tint },
+                              ]}
+                            >
+                              {docMeta.label}
+                            </Text>
+                          </View>
+
+                          <View style={styles.docInfoCol}>
+                            <Text
+                              style={styles.docName}
+                              numberOfLines={1}
+                              ellipsizeMode="middle"
+                            >
+                              {docItem.name}
+                            </Text>
+                            <Text style={styles.docMeta}>
+                              {docItem.size} · {docItem.date}
+                            </Text>
+
+                            <TouchableOpacity
+                              activeOpacity={0.72}
+                              onPress={() => setDocToVerify(docItem)}
+                              style={[
+                                styles.statusPill,
+                                isVerified && styles.statusPillVerified,
+                                needsFix && styles.statusPillRectify,
+                              ]}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Verification status: ${
+                                docItem.verificationStatus || 'Not reviewed'
+                              }. Tap to change.`}
+                            >
+                              {isVerified ? (
+                                <CheckCircle2
+                                  size={12}
+                                  color={colors.successForeground}
+                                />
+                              ) : needsFix ? (
+                                <AlertCircle
+                                  size={12}
+                                  color={colors.warningForeground}
+                                />
+                              ) : (
+                                <Clock
+                                  size={12}
+                                  color={colors.textTertiary}
+                                />
+                              )}
+                              <Text
+                                style={[
+                                  styles.statusPillText,
+                                  isVerified && styles.statusTextVerified,
+                                  needsFix && styles.statusTextRectify,
+                                ]}
+                              >
+                                {docItem.verificationStatus || 'Not reviewed'}
+                              </Text>
+                              <ChevronDown
+                                size={11}
+                                color={
+                                  isVerified
+                                    ? colors.successForeground
+                                    : needsFix
+                                    ? colors.warningForeground
+                                    : colors.textTertiary
+                                }
+                              />
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+
+                        <View style={styles.docActionBar}>
+                          <TouchableOpacity
+                            onPress={() => handleViewDoc(docItem)}
+                            disabled={isItemBusy}
+                            style={styles.docActionPill}
+                            accessibilityLabel={`View ${docItem.name}`}
+                          >
+                            {isItemBusy && actionType === 'view' ? (
+                              <ActivityIndicator
+                                size="small"
+                                color={colors.primaryDark}
+                              />
+                            ) : (
+                              <>
+                                <Eye
+                                  size={14}
+                                  color={colors.primaryDark}
+                                />
+                                <Text style={styles.docActionText}>View</Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            onPress={() => handleDownloadAndShare(docItem)}
+                            disabled={isItemBusy}
+                            style={styles.docActionPill}
+                            accessibilityLabel={`Download or share ${docItem.name}`}
+                          >
+                            {isItemBusy && actionType === 'download' ? (
+                              <ActivityIndicator
+                                size="small"
+                                color={colors.primaryDark}
+                              />
+                            ) : (
+                              <>
+                                <Share2
+                                  size={14}
+                                  color={colors.textPrimary}
+                                />
+                                <Text style={styles.docActionTextMuted}>
+                                  Share
+                                </Text>
+                              </>
+                            )}
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            onPress={() => setDocToDelete(docItem)}
+                            disabled={isItemBusy}
+                            style={styles.docDeletePill}
+                            accessibilityLabel={`Delete ${docItem.name}`}
+                          >
+                            <Trash2
+                              size={14}
+                              color={colors.danger}
+                            />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          )}
+        </ScrollView>
+
+        {/* Sticky Floating Bottom Action Bar */}
+        <View
+          style={[
+            styles.stickyDock,
+            { paddingBottom: dockBottomPad },
+          ]}
+        >
+          <TouchableOpacity
+            activeOpacity={0.78}
+            disabled={updateStatusMutation.isPending}
+            onPress={() =>
+              updateStatusMutation.mutate(isDisposed ? 'active' : 'disposed')
+            }
+            style={[
+              styles.dockSecondaryBtn,
+              updateStatusMutation.isPending && styles.btnDisabled,
+            ]}
+            accessibilityRole="button"
+          >
+            {updateStatusMutation.isPending ? (
+              <ActivityIndicator size="small" color={colors.primaryDark} />
+            ) : (
+              <>
+                {isDisposed ? (
+                  <RotateCcw
+                    size={16}
+                    color={colors.primaryDark}
+                  />
+                ) : (
+                  <CheckCheck
+                    size={16}
+                    color={colors.primaryDark}
+                  />
+                )}
+                <Text style={styles.dockSecondaryText} numberOfLines={1}>
+                  {isDisposed ? 'Reopen Case' : 'Mark Disposed'}
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={openRescheduleModal}
+            style={styles.dockPrimaryBtn}
+            accessibilityRole="button"
+          >
+            <Calendar size={16} color="#FFFFFF" />
+            <Text style={styles.dockPrimaryText} numberOfLines={1}>
+              {hasHearing ? 'Reschedule' : 'Schedule'}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* Confirmation Dialog for Case Deletion */}
+      {/* Confirm Delete Case */}
       <ConfirmDialog
         visible={deleteVisible}
         title="Delete Case Proceeding"
@@ -858,15 +1698,19 @@ export default function CaseDetailScreen() {
         cancelText="Cancel"
         isDestructive
         onConfirm={() => deleteMutation.mutate()}
-        onCancel={() => setDeleteVisible(false)}
+        onCancel={() => {
+          if (!deleteMutation.isPending) setDeleteVisible(false);
+        }}
       />
 
-      {/* Confirmation Dialog for Document Deletion */}
+      {/* Confirm Delete Document */}
       <ConfirmDialog
         visible={Boolean(docToDelete)}
         title="Delete Case Document"
         message={`Are you sure you want to delete "${docToDelete?.name}"? It will be removed from ${caseItem.number} and cannot be recovered.`}
-        confirmText={deleteDocMutation.isPending ? 'Deleting...' : 'Delete Document'}
+        confirmText={
+          deleteDocMutation.isPending ? 'Deleting...' : 'Delete Document'
+        }
         cancelText="Cancel"
         isDestructive
         onConfirm={() => {
@@ -874,46 +1718,59 @@ export default function CaseDetailScreen() {
             deleteDocMutation.mutate(docToDelete.id);
           }
         }}
-        onCancel={() => setDocToDelete(null)}
+        onCancel={() => {
+          if (!deleteDocMutation.isPending) setDocToDelete(null);
+        }}
       />
 
-      {/* Document Verification Status Selector Modal */}
+      {/* Document Verification Status Sheet */}
       <Modal
         visible={Boolean(docToVerify)}
         transparent
         animationType="fade"
         onRequestClose={() => setDocToVerify(null)}
       >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setDocToVerify(null)}
-        >
+        <View style={styles.sheetOverlay}>
+          <TouchableOpacity
+            style={styles.modalBackdrop}
+            activeOpacity={1}
+            onPress={() => setDocToVerify(null)}
+          />
           <View
-            style={styles.modalContent}
-            onStartShouldSetResponder={() => true}
+            style={[
+              styles.sheetCard,
+              { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+            ]}
           >
+            <View style={styles.sheetHandle} />
+
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Document Verification</Text>
               <TouchableOpacity
                 onPress={() => setDocToVerify(null)}
-                style={{ padding: spacing.xs }}
+                style={styles.modalCloseCircle}
                 accessibilityLabel="Close verification modal"
               >
                 <X size={18} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
-            <Text style={styles.modalDocName} numberOfLines={1} ellipsizeMode="middle">
+
+            <Text
+              style={styles.modalDocName}
+              numberOfLines={1}
+              ellipsizeMode="middle"
+            >
               {docToVerify?.name}
             </Text>
             <Text style={styles.modalSubtitle}>
-              Select the compliance and verification status for this court document:
+              Select the compliance status for this court filing:
             </Text>
 
             <TouchableOpacity
               style={[
                 styles.statusOption,
-                docToVerify?.verificationStatus === 'Verified' && styles.statusOptionSelected,
+                docToVerify?.verificationStatus === 'Verified' &&
+                  styles.statusOptionVerified,
               ]}
               disabled={updateDocStatusMutation.isPending}
               onPress={() => {
@@ -925,19 +1782,36 @@ export default function CaseDetailScreen() {
                 }
               }}
             >
-              <CheckCircle2 size={20} color={colors.success} />
+              <View style={styles.optionIconVerified}>
+                <CheckCircle2
+                  size={20}
+                  color={colors.successForeground}
+                />
+              </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.statusOptionTitle}>Verified</Text>
                 <Text style={styles.statusOptionDesc}>
-                  Document is verified, legally valid, and ready for court presentation.
+                  Legally valid and ready for court presentation.
                 </Text>
+              </View>
+              <View
+                style={[
+                  styles.radioRing,
+                  docToVerify?.verificationStatus === 'Verified' &&
+                    styles.radioRingActive,
+                ]}
+              >
+                {docToVerify?.verificationStatus === 'Verified' && (
+                  <View style={styles.radioDot} />
+                )}
               </View>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={[
                 styles.statusOption,
-                docToVerify?.verificationStatus === 'Needs rectification' && styles.statusOptionSelected,
+                docToVerify?.verificationStatus === 'Needs rectification' &&
+                  styles.statusOptionRectify,
               ]}
               disabled={updateDocStatusMutation.isPending}
               onPress={() => {
@@ -949,26 +1823,46 @@ export default function CaseDetailScreen() {
                 }
               }}
             >
-              <AlertCircle size={20} color={colors.warning} />
+              <View style={styles.optionIconRectify}>
+                <AlertCircle
+                  size={20}
+                  color={colors.warningForeground}
+                />
+              </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.statusOptionTitle}>Needs rectification</Text>
-                <Text style={styles.statusOptionDesc}>
-                  Filing defect detected. Requires counsel correction, amendment, or re-signing.
+                <Text style={styles.statusOptionTitle}>
+                  Needs rectification
                 </Text>
+                <Text style={styles.statusOptionDesc}>
+                  Defect detected — requires amendment or re-signing.
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.radioRing,
+                  docToVerify?.verificationStatus === 'Needs rectification' &&
+                    styles.radioRingActiveWarn,
+                ]}
+              >
+                {docToVerify?.verificationStatus === 'Needs rectification' && (
+                  <View style={styles.radioDotWarn} />
+                )}
               </View>
             </TouchableOpacity>
 
             {updateDocStatusMutation.isPending && (
               <View style={styles.modalSavingRow}>
-                <ActivityIndicator size="small" color={colors.primary} />
-                <Text style={styles.modalSavingText}>Saving status to Cloud Firestore...</Text>
+                <ActivityIndicator size="small" color={colors.primaryDark} />
+                <Text style={styles.modalSavingText}>
+                  Saving verification status...
+                </Text>
               </View>
             )}
           </View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
-      {/* Reschedule / Edit Hearing Modal */}
+      {/* Reschedule / Edit Hearing Sheet */}
       <Modal
         visible={rescheduleModalVisible}
         transparent
@@ -977,7 +1871,7 @@ export default function CaseDetailScreen() {
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
+          style={styles.sheetOverlay}
         >
           <TouchableOpacity
             style={styles.modalBackdrop}
@@ -986,24 +1880,28 @@ export default function CaseDetailScreen() {
           />
           <View
             style={[
-              styles.rescheduleModalContent,
-              { maxHeight: Math.max(360, Math.round(windowHeight * 0.86)) },
+              styles.rescheduleSheet,
+              {
+                maxHeight: Math.max(420, Math.round(windowHeight * 0.88)),
+                paddingBottom: Math.max(insets.bottom, spacing.md),
+              },
             ]}
-            onStartShouldSetResponder={() => true}
           >
+            <View style={styles.sheetHandle} />
+
             <View style={styles.modalHeader}>
               <View style={{ flex: 1, paddingRight: spacing.sm }}>
                 <Text style={styles.modalTitle}>Reschedule Hearing</Text>
                 <Text style={styles.rescheduleCaseName} numberOfLines={1}>
-                  {caseItem.number} — {caseItem.title}
+                  {caseItem.number} · {caseItem.title}
                 </Text>
               </View>
               <TouchableOpacity
                 onPress={() => setRescheduleModalVisible(false)}
-                style={{ padding: spacing.xs }}
+                style={styles.modalCloseCircle}
                 accessibilityLabel="Close reschedule modal"
               >
-                <X size={20} color={colors.textSecondary} />
+                <X size={18} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
@@ -1012,7 +1910,6 @@ export default function CaseDetailScreen() {
               contentContainerStyle={styles.rescheduleScrollContent}
               keyboardShouldPersistTaps="handled"
             >
-              {/* 1. Hearing Date Picker */}
               <DatePickerField
                 label="Hearing Date"
                 value={editHearingDate}
@@ -1023,43 +1920,36 @@ export default function CaseDetailScreen() {
                 error={dateError}
               />
 
-              {/* Quick Date Presets */}
               <View style={styles.quickDateRow}>
-                {['Today', 'Tomorrow', 'In 1 Week', 'In 2 Weeks'].map((preset) => (
-                  <TouchableOpacity
-                    key={preset}
-                    style={styles.quickDateChip}
-                    onPress={() => {
-                      const now = new Date();
-                      if (preset === 'Today') {
-                        setEditHearingDate(
-                          `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-                        );
-                      } else if (preset === 'Tomorrow') {
-                        const tm = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-                        setEditHearingDate(
-                          `${tm.getFullYear()}-${String(tm.getMonth() + 1).padStart(2, '0')}-${String(tm.getDate()).padStart(2, '0')}`
-                        );
-                      } else if (preset === 'In 1 Week') {
-                        const nextWk = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
-                        setEditHearingDate(
-                          `${nextWk.getFullYear()}-${String(nextWk.getMonth() + 1).padStart(2, '0')}-${String(nextWk.getDate()).padStart(2, '0')}`
-                        );
-                      } else {
-                        const next2Wk = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 14);
-                        setEditHearingDate(
-                          `${next2Wk.getFullYear()}-${String(next2Wk.getMonth() + 1).padStart(2, '0')}-${String(next2Wk.getDate()).padStart(2, '0')}`
-                        );
-                      }
-                      setDateError('');
-                    }}
-                  >
-                    <Text style={styles.quickDateText}>+{preset}</Text>
-                  </TouchableOpacity>
-                ))}
+                {QUICK_DATE_PRESETS.map((preset) => {
+                  const presetIso = toIsoWithOffset(preset.daysOffset);
+                  const active = editHearingDate === presetIso;
+                  return (
+                    <TouchableOpacity
+                      key={preset.label}
+                      activeOpacity={0.78}
+                      style={[
+                        styles.quickDateChip,
+                        active && styles.quickDateChipActive,
+                      ]}
+                      onPress={() => {
+                        setEditHearingDate(presetIso);
+                        setDateError('');
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.quickDateText,
+                          active && styles.quickDateTextActive,
+                        ]}
+                      >
+                        +{preset.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
 
-              {/* 2. iPhone-Style Scrolling Time Picker */}
               <View style={{ marginTop: spacing.xs }}>
                 <IPhoneTimeWheelPicker
                   label="Hearing Time"
@@ -1069,20 +1959,27 @@ export default function CaseDetailScreen() {
                 />
               </View>
 
-              {/* 3. Personal Hearing Notes Box */}
               <View style={styles.notesSection}>
                 <View style={styles.notesHeaderRow}>
                   <View style={styles.notesTitleWithIcon}>
-                    <Lock size={12} color={colors.primary} />
+                    <Lock
+                      size={12}
+                      color={colors.primaryDark}
+                    />
                     <Text style={styles.notesLabel}>Personal Notes</Text>
                   </View>
                   <View style={styles.confidentialBadge}>
-                    <Text style={styles.confidentialBadgeText}>Advocate Only</Text>
+                    <Text style={styles.confidentialBadgeText}>
+                      Advocate Only
+                    </Text>
                   </View>
                 </View>
 
                 <TextInput
-                  style={[styles.notesInput, { minHeight: 84, height: notesInputHeight }]}
+                  style={[
+                    styles.notesInput,
+                    { minHeight: 84, height: notesInputHeight },
+                  ]}
                   placeholder="Write your notes here..."
                   placeholderTextColor={colors.textTertiary}
                   multiline
@@ -1098,7 +1995,8 @@ export default function CaseDetailScreen() {
 
                 <View style={styles.notesFooterRow}>
                   <Text style={styles.notesDisclaimerText}>
-                    Strictly confidential advocate notes. Never dispatched via WhatsApp or notifications.
+                    Strictly confidential advocate notes. Never dispatched via
+                    WhatsApp or notifications.
                   </Text>
                   <Text style={styles.characterCountText}>
                     {editPersonalNotes.length} / 500
@@ -1106,19 +2004,35 @@ export default function CaseDetailScreen() {
                 </View>
               </View>
 
-              {/* Priority Checkbox */}
+              {/* Urgent Toggle Row */}
               <TouchableOpacity
-                style={styles.checkboxRow}
-                onPress={() => setEditUrgent(!editUrgent)}
+                style={[
+                  styles.urgentToggleRow,
+                  editUrgent && styles.urgentToggleRowActive,
+                ]}
+                onPress={() => setEditUrgent((prev) => !prev)}
                 activeOpacity={0.8}
               >
-                <View style={[styles.checkbox, editUrgent && styles.checkboxActive]}>
-                  {editUrgent && <Check size={14} color="#FFFFFF" />}
+                <View
+                  style={[
+                    styles.checkbox,
+                    editUrgent && styles.checkboxActive,
+                  ]}
+                >
+                  {editUrgent && (
+                    <Check size={14} color="#FFFFFF" />
+                  )}
                 </View>
-                <Text style={styles.checkboxLabel}>Mark as Urgent / Priority Hearing</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.checkboxLabel}>
+                    Urgent / Priority Hearing
+                  </Text>
+                  <Text style={styles.checkboxSub}>
+                    Highlights this date across your dashboard and docket
+                  </Text>
+                </View>
               </TouchableOpacity>
 
-              {/* Modal Action Buttons */}
               <View style={styles.modalActionButtons}>
                 <Button
                   title="Cancel"
@@ -1129,7 +2043,11 @@ export default function CaseDetailScreen() {
                   style={{ flex: 1 }}
                 />
                 <Button
-                  title={updateHearingMutation.isPending ? 'Saving...' : 'Save Changes'}
+                  title={
+                    updateHearingMutation.isPending
+                      ? 'Saving...'
+                      : 'Save Changes'
+                  }
                   variant="primary"
                   size="md"
                   isLoading={updateHearingMutation.isPending}
@@ -1139,7 +2057,7 @@ export default function CaseDetailScreen() {
                 />
               </View>
 
-              {caseItem.hearing && caseItem.hearing !== 'None' && (
+              {hasHearing && (
                 <TouchableOpacity
                   onPress={() => {
                     Alert.alert(
@@ -1165,19 +2083,26 @@ export default function CaseDetailScreen() {
                   style={styles.clearHearingBtn}
                   activeOpacity={0.7}
                 >
-                  <Text style={styles.clearHearingBtnText}>Clear Scheduled Hearing</Text>
+                  <Text style={styles.clearHearingBtnText}>
+                    Clear Scheduled Hearing
+                  </Text>
                 </TouchableOpacity>
               )}
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
       <ClientSelector
         selectedClient={linkedClient || null}
         inlineField={false}
         modalVisible={clientPickerVisible}
         onCloseModal={() => setClientPickerVisible(false)}
-        modalTitle={caseItem.clientId ? 'Change Associated Client' : 'Assign Client to Case'}
+        modalTitle={
+          caseItem.clientId
+            ? 'Change Associated Client'
+            : 'Assign Client to Case'
+        }
         onSelectClient={(chosen) => {
           if (!chosen) return;
           if (caseItem.clientId && caseItem.clientId !== chosen.id) {
@@ -1196,34 +2121,603 @@ export default function CaseDetailScreen() {
             ? `Switch this case's client to ${pendingClientChange.name}? The previous client and their other cases will remain intact.`
             : ''
         }
-        confirmText={updateCaseClientMutation.isPending ? 'Updating...' : 'Change Client'}
+        confirmText={
+          updateCaseClientMutation.isPending ? 'Updating...' : 'Change Client'
+        }
         cancelText="Cancel"
         onConfirm={() => {
           if (pendingClientChange) {
             updateCaseClientMutation.mutate(pendingClientChange.id);
           }
         }}
-        onCancel={() => setPendingClientChange(null)}
+        onCancel={() => {
+          if (!updateCaseClientMutation.isPending) setPendingClientChange(null);
+        }}
       />
 
       <ConfirmDialog
         visible={confirmRemoveClient}
         title="Remove Client Association?"
         message="This will unlink the client from this case without deleting the client record or this case."
-        confirmText={updateCaseClientMutation.isPending ? 'Removing...' : 'Remove Client'}
+        confirmText={
+          updateCaseClientMutation.isPending ? 'Removing...' : 'Remove Client'
+        }
         cancelText="Keep Client"
         isDestructive
         onConfirm={() => updateCaseClientMutation.mutate(null)}
-        onCancel={() => setConfirmRemoveClient(false)}
+        onCancel={() => {
+          if (!updateCaseClientMutation.isPending) {
+            setConfirmRemoveClient(false);
+          }
+        }}
       />
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  headerDeleteBtn: {
-    padding: spacing.xs,
+  root: {
+    flex: 1,
+    width: '100%',
   },
+  tabletShell: {
+    maxWidth: 820,
+    alignSelf: 'center',
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingTop: spacing.xs,
+  },
+
+  /* Minimal Editorial Top Bar */
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.sm,
+    gap: spacing.sm,
+  },
+  navCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    ...shadows.sm,
+  },
+  navDeleteBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  topTitleCol: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+  },
+  topKicker: {
+    fontSize: 9.5,
+    lineHeight: 12,
+    fontFamily: typography.fontBold,
+    color: colors.textTertiary,
+    letterSpacing: 1.1,
+  },
+  topCaseNo: {
+    fontSize: 14.5,
+    lineHeight: 20,
+    fontFamily: typography.fontBold,
+    color: colors.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+
+  /* Hero Dossier Card */
+  heroCard: {
+    backgroundColor: colors.primaryDark,
+    borderRadius: 26,
+    padding: spacing.lg,
+    marginBottom: spacing.md,
+    overflow: 'hidden',
+    position: 'relative',
+    ...shadows.hover,
+  },
+  heroCardCompact: {
+    padding: spacing.md,
+    borderRadius: 22,
+  },
+  heroGlowTop: {
+    position: 'absolute',
+    top: -45,
+    right: -32,
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  heroGlowBottom: {
+    position: 'absolute',
+    bottom: -52,
+    left: -32,
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    backgroundColor: 'rgba(226, 221, 231, 0.05)',
+  },
+  heroMetaTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  heroStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.full,
+    borderWidth: 1,
+  },
+  heroStatusUrgent: {
+    backgroundColor: 'rgba(239, 68, 68, 0.22)',
+    borderColor: 'rgba(252, 165, 165, 0.35)',
+  },
+  heroStatusActive: {
+    backgroundColor: 'rgba(16, 185, 129, 0.20)',
+    borderColor: 'rgba(110, 231, 183, 0.30)',
+  },
+  heroStatusMuted: {
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  heroStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  dotUrgent: {
+    backgroundColor: '#FCA5A5',
+  },
+  dotActive: {
+    backgroundColor: '#34D399',
+  },
+  dotMuted: {
+    backgroundColor: '#D4D4D8',
+  },
+  heroStatusText: {
+    fontSize: 10,
+    fontFamily: typography.fontBold,
+    color: '#FFFFFF',
+    letterSpacing: 0.8,
+  },
+  heroTypeChip: {
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.full,
+    maxWidth: '58%',
+  },
+  heroTypeText: {
+    fontSize: 10.5,
+    fontFamily: typography.fontMedium,
+    color: colors.lavenderSoft,
+  },
+  heroTitle: {
+    fontSize: 20,
+    lineHeight: 27,
+    fontFamily: typography.fontBold,
+    color: colors.textInverse,
+    letterSpacing: -0.35,
+    marginBottom: 6,
+  },
+  heroTitleCompact: {
+    fontSize: 18,
+    lineHeight: 24,
+  },
+  heroCourtRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: spacing.md + 2,
+  },
+  heroCourtText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontFamily: typography.fontRegular,
+    color: colors.lavenderSoft,
+  },
+  heroStatsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    paddingVertical: spacing.sm + 2,
+  },
+  heroStatCell: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    paddingHorizontal: 6,
+  },
+  heroStatDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  heroStatLabel: {
+    fontSize: 9,
+    fontFamily: typography.fontBold,
+    color: colors.lavenderMuted,
+    letterSpacing: 0.7,
+    marginBottom: 2,
+  },
+  heroStatValue: {
+    fontSize: 12.5,
+    fontFamily: typography.fontBold,
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
+  },
+
+  /* Segmented Control */
+  segmentTrack: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceSecondary,
+    borderRadius: radii.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 4,
+    marginBottom: spacing.md + 2,
+  },
+  segmentItem: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 38,
+    borderRadius: radii.full,
+  },
+  segmentItemActive: {
+    backgroundColor: colors.card,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.08,
+        shadowRadius: 5,
+      },
+      android: { elevation: 2 },
+      default: {},
+    }),
+  },
+  segmentText: {
+    fontSize: 13,
+    fontFamily: typography.fontMedium,
+    color: colors.textSecondary,
+  },
+  segmentTextActive: {
+    color: colors.primaryDark,
+    fontFamily: typography.fontBold,
+  },
+  segmentBadge: {
+    minWidth: 20,
+    height: 18,
+    paddingHorizontal: 6,
+    borderRadius: 9,
+    backgroundColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentBadgeActive: {
+    backgroundColor: colors.primaryDark,
+  },
+  segmentBadgeText: {
+    fontSize: 10.5,
+    fontFamily: typography.fontBold,
+    color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  segmentBadgeTextActive: {
+    color: '#FFFFFF',
+  },
+
+  /* Section Headers & Body */
+  tabBody: {
+    gap: spacing.xs,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.xs + 2,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  sectionTitleWithIcon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  sectionLabel: {
+    fontSize: 10.5,
+    fontFamily: typography.fontBold,
+    color: colors.textTertiary,
+    letterSpacing: 1,
+  },
+  sectionActionText: {
+    fontSize: 12,
+    fontFamily: typography.fontSemiBold,
+    color: colors.primaryDark,
+  },
+
+  /* Ticket-Style Next Hearing Card */
+  hearingTicket: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    backgroundColor: colors.card,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: spacing.sm + 2,
+    overflow: 'hidden',
+    ...shadows.sm,
+  },
+  hearingTicketUrgent: {
+    borderColor: 'rgba(220, 38, 38, 0.28)',
+  },
+  ticketStub: {
+    width: 78,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: spacing.md,
+    paddingHorizontal: 6,
+    flexShrink: 0,
+  },
+  ticketStubDefault: {
+    backgroundColor: 'rgba(67, 41, 102, 0.05)',
+  },
+  ticketStubUrgent: {
+    backgroundColor: '#FEF2F2',
+  },
+  ticketStubEmpty: {
+    backgroundColor: colors.surfaceSecondary,
+  },
+  stubMonth: {
+    fontSize: 10,
+    fontFamily: typography.fontBold,
+    letterSpacing: 0.8,
+  },
+  stubDay: {
+    fontSize: 24,
+    lineHeight: 28,
+    fontFamily: typography.fontBold,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.6,
+  },
+  stubTagPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: radii.full,
+    marginTop: 3,
+  },
+  stubTagDefault: {
+    backgroundColor: colors.lavenderSoft,
+  },
+  stubTagUrgent: {
+    backgroundColor: 'rgba(220, 38, 38, 0.12)',
+  },
+  stubTagText: {
+    fontSize: 8.5,
+    fontFamily: typography.fontBold,
+    letterSpacing: 0.4,
+    fontVariant: ['tabular-nums'],
+  },
+  stubEmptyText: {
+    fontSize: 9,
+    fontFamily: typography.fontBold,
+    color: colors.textTertiary,
+    marginTop: 4,
+    letterSpacing: 0.5,
+  },
+  textUrgent: {
+    color: colors.danger,
+  },
+  textPlum: {
+    color: colors.primaryDark,
+  },
+  textDark: {
+    color: colors.textPrimary,
+  },
+  ticketDivider: {
+    width: 1,
+    backgroundColor: colors.border,
+  },
+  ticketRight: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  ticketRightTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  ticketHeading: {
+    fontSize: 15,
+    fontFamily: typography.fontBold,
+    color: colors.textPrimary,
+    marginBottom: 3,
+  },
+  ticketTimeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  ticketTimeText: {
+    fontSize: 12.5,
+    fontFamily: typography.fontMedium,
+    color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
+    flexShrink: 1,
+  },
+  ticketEditPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    height: 30,
+    borderRadius: radii.full,
+    backgroundColor: colors.lavenderSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(67, 41, 102, 0.14)',
+    flexShrink: 0,
+  },
+  ticketEditText: {
+    fontSize: 11.5,
+    fontFamily: typography.fontSemiBold,
+    color: colors.primaryDark,
+  },
+  priorityNoteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(220, 38, 38, 0.12)',
+  },
+  priorityNoteText: {
+    fontSize: 11,
+    fontFamily: typography.fontSemiBold,
+    color: colors.danger,
+  },
+
+  /* Grouped White Surface Card */
+  surfaceCard: {
+    backgroundColor: colors.card,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.base,
+    paddingVertical: spacing.sm + 2,
+    marginBottom: spacing.sm + 2,
+    ...shadows.sm,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 4,
+    paddingVertical: spacing.xs + 2,
+  },
+  detailIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: colors.lavenderSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  judgeMonogramBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: colors.surfaceSecondary,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  judgeMonogramText: {
+    fontSize: 13,
+    fontFamily: typography.fontBold,
+    color: colors.primaryDark,
+  },
+  detailContent: {
+    flex: 1,
+    minWidth: 0,
+  },
+  detailLabel: {
+    fontSize: 11,
+    fontFamily: typography.fontMedium,
+    color: colors.textTertiary,
+    marginBottom: 1,
+  },
+  detailValue: {
+    fontSize: 14,
+    fontFamily: typography.fontSemiBold,
+    color: colors.textPrimary,
+  },
+  hairlineDivider: {
+    height: 1,
+    backgroundColor: colors.divider,
+    marginVertical: 4,
+    marginLeft: 46,
+  },
+
+  /* Private Advocate Notes Card */
+  notesCard: {
+    backgroundColor: '#F8F6FB',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(67, 41, 102, 0.14)',
+    padding: spacing.base,
+    marginBottom: spacing.sm + 2,
+  },
+  notesCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: spacing.xs + 2,
+  },
+  privateBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: 'rgba(67, 41, 102, 0.12)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radii.full,
+  },
+  privateBadgeText: {
+    fontSize: 10,
+    fontFamily: typography.fontBold,
+    color: colors.primaryDark,
+    letterSpacing: 0.25,
+  },
+  notesBodyText: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    fontFamily: typography.fontRegular,
+    color: colors.textPrimary,
+  },
+  notesPlaceholder: {
+    fontSize: 13,
+    lineHeight: 19,
+    fontFamily: typography.fontRegular,
+    color: colors.textTertiary,
+    fontStyle: 'italic',
+  },
+
+  /* Client Record Card */
   clientLoadingRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1234,208 +2728,402 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textSecondary,
   },
-  clientNameHeading: {
-    fontSize: 16,
+  clientHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  clientAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  clientAvatarText: {
+    fontSize: 15,
+    fontFamily: typography.fontBold,
+  },
+  clientHeaderInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  clientNameText: {
+    fontSize: 15.5,
     fontFamily: typography.fontBold,
     color: colors.textPrimary,
-    marginBottom: 6,
+    marginBottom: 2,
   },
-  clientMissingNote: {
+  clientMetaLine: {
     fontSize: 12,
-    color: colors.warning,
-    marginBottom: spacing.xs,
+    fontFamily: typography.fontRegular,
+    color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
-  clientMetaRow: {
+  unlinkCircleBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  missingClientBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 4,
+    backgroundColor: colors.warningLight,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    borderRadius: radii.md,
+    padding: spacing.sm,
+    marginTop: spacing.sm,
   },
-  clientMetaValue: {
-    fontSize: 14,
-    color: colors.textSecondary,
+  missingClientText: {
+    flex: 1,
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontFamily: typography.fontMedium,
+    color: colors.warningForeground,
   },
-  clientActionsRow: {
+  clientPillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs + 2,
+    marginTop: spacing.md,
+    paddingTop: spacing.sm + 2,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
+  },
+  clientPillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-    paddingTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
+    gap: 5,
+    height: 32,
+    paddingHorizontal: spacing.sm + 4,
+    borderRadius: radii.full,
+    backgroundColor: colors.lavenderSoft,
+    borderWidth: 1,
+    borderColor: 'rgba(67, 41, 102, 0.14)',
   },
-  removeClientBtn: {
-    padding: 9,
-    borderRadius: radii.md,
+  clientPillText: {
+    fontSize: 12,
+    fontFamily: typography.fontSemiBold,
+    color: colors.primaryDark,
+  },
+  clientPillMuted: {
+    backgroundColor: colors.surfaceSecondary,
+    borderColor: colors.border,
+  },
+  clientPillMutedText: {
+    fontSize: 12,
+    fontFamily: typography.fontSemiBold,
+    color: colors.textPrimary,
+  },
+  unassignedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingVertical: 4,
+  },
+  unassignedLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 2,
+  },
+  unassignedIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceSecondary,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.surfaceSecondary,
-  },
-  unassignedClientBox: {
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
   },
-  unassignedClientText: {
+  unassignedTitle: {
     fontSize: 14,
+    fontFamily: typography.fontSemiBold,
+    color: colors.textPrimary,
+  },
+  unassignedSub: {
+    fontSize: 11.5,
+    fontFamily: typography.fontRegular,
     color: colors.textSecondary,
   },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: spacing.xs,
+  assignClientBtn: {
+    height: 34,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.full,
+    backgroundColor: colors.primaryDark,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  caseTitle: {
-    flex: 1,
-    fontSize: 16,
-    fontFamily: typography.fontBold,
-    color: colors.textPrimary,
-    marginRight: spacing.sm,
+  assignClientBtnText: {
+    fontSize: 12.5,
+    fontFamily: typography.fontSemiBold,
+    color: '#FFFFFF',
   },
-  caseType: {
-    fontSize: 13,
-    color: colors.primary,
-    fontFamily: typography.fontMedium,
-  },
-  grid: {
-    flexDirection: 'row',
-    gap: spacing.md,
-  },
-  gridCol: {
-    flex: 1,
-  },
-  iconRow: {
+
+  /* Opposing Parties Card */
+  partyRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginBottom: 4,
+    gap: spacing.sm + 4,
+    paddingVertical: 4,
   },
-  label: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    fontFamily: typography.fontMedium,
+  partyBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
-  value: {
-    fontSize: 13,
-    color: colors.textPrimary,
-    fontFamily: typography.fontSemiBold,
+  partyBadgePetitioner: {
+    backgroundColor: colors.lavenderSoft,
   },
-  urgentText: {
-    color: colors.danger,
+  partyBadgeRespondent: {
+    backgroundColor: '#F4F4F5',
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  partyBadgeTextPet: {
+    fontSize: 12,
     fontFamily: typography.fontBold,
+    color: colors.primaryDark,
   },
-  partyItem: {
-    padding: spacing.sm,
-    backgroundColor: colors.surfaceSecondary,
-    borderRadius: radii.md,
+  partyBadgeTextRes: {
+    fontSize: 12,
+    fontFamily: typography.fontBold,
+    color: colors.textSecondary,
+  },
+  partyContent: {
+    flex: 1,
+    minWidth: 0,
   },
   partyRole: {
     fontSize: 11,
-    color: colors.textSecondary,
     fontFamily: typography.fontMedium,
-    marginBottom: 2,
+    color: colors.textTertiary,
+    marginBottom: 1,
   },
   partyName: {
-    fontSize: 13,
-    color: colors.textPrimary,
+    fontSize: 14,
     fontFamily: typography.fontSemiBold,
+    color: colors.textPrimary,
   },
-  docHeaderActions: {
+  vsDividerRow: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginBottom: spacing.sm,
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginVertical: spacing.xs + 2,
   },
-  docsLoadingBox: {
+  vsLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: colors.divider,
+  },
+  vsPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceSecondary,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  vsText: {
+    fontSize: 9.5,
+    fontFamily: typography.fontBold,
+    color: colors.textTertiary,
+    letterSpacing: 0.8,
+  },
+
+  /* Documents Tab */
+  docStatsCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.card,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: spacing.sm + 4,
+    marginBottom: spacing.md,
+    ...shadows.sm,
+  },
+  docStatCell: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  docStatDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: colors.border,
+  },
+  docStatVal: {
+    fontSize: 18,
+    fontFamily: typography.fontBold,
+    color: colors.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  docStatLbl: {
+    fontSize: 10.5,
+    fontFamily: typography.fontMedium,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
+  uploadZone: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 4,
+    backgroundColor: '#F8F6FB',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(67, 41, 102, 0.28)',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    marginBottom: spacing.sm + 2,
+  },
+  uploadIconCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: colors.lavenderSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  uploadTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  uploadTitle: {
+    fontSize: 14,
+    fontFamily: typography.fontBold,
+    color: colors.primaryDark,
+  },
+  uploadSub: {
+    fontSize: 11.5,
+    fontFamily: typography.fontRegular,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
+  docsStateCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: spacing.lg,
     gap: spacing.sm,
+    backgroundColor: colors.card,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: spacing.xl,
   },
   docsLoadingText: {
     fontSize: 13,
-    color: colors.textSecondary,
     fontFamily: typography.fontMedium,
+    color: colors.textSecondary,
   },
-  docsEmptyBox: {
+  docsEmptyCard: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: spacing.lg,
-    paddingHorizontal: spacing.md,
+    backgroundColor: colors.card,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.lg,
+  },
+  emptyDocCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.surfaceSecondary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.sm,
   },
   docsEmptyTitle: {
-    fontSize: 14,
-    fontFamily: typography.fontSemiBold,
+    fontSize: 15,
+    fontFamily: typography.fontBold,
     color: colors.textPrimary,
     marginBottom: 4,
   },
   docsEmptySubtitle: {
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 18,
     fontFamily: typography.fontRegular,
     color: colors.textSecondary,
     textAlign: 'center',
-    maxWidth: 260,
+    maxWidth: 270,
   },
   docsList: {
-    gap: spacing.xs,
+    gap: spacing.sm + 2,
   },
-  docRow: {
+  docCard: {
+    backgroundColor: colors.card,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    ...shadows.sm,
+  },
+  docTopRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.sm,
-    backgroundColor: colors.surfaceSecondary,
-    borderRadius: radii.md,
-    marginBottom: spacing.xs,
+    alignItems: 'flex-start',
+    gap: spacing.sm + 2,
   },
-  docIconWrapper: {
-    width: 36,
-    height: 36,
-    borderRadius: radii.sm,
-    backgroundColor: colors.surface,
+  docBadgeBox: {
+    width: 46,
+    height: 52,
+    borderRadius: 13,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: spacing.sm,
+    gap: 1,
+    flexShrink: 0,
+  },
+  docBadgeExt: {
+    fontSize: 8.5,
+    fontFamily: typography.fontBold,
+    letterSpacing: 0.4,
   },
   docInfoCol: {
     flex: 1,
-    marginRight: spacing.xs,
+    minWidth: 0,
   },
   docName: {
-    fontSize: 13,
-    fontFamily: typography.fontSemiBold,
+    fontSize: 14,
+    fontFamily: typography.fontBold,
     color: colors.textPrimary,
     marginBottom: 2,
   },
   docMeta: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontFamily: typography.fontRegular,
     color: colors.textTertiary,
-  },
-  docActionsCol: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  actionIconBtn: {
-    padding: spacing.xs,
-    borderRadius: radii.sm,
-  },
-  actionButtons: {
-    flexDirection: 'row',
-    marginTop: spacing.md,
-    marginBottom: spacing.xxl,
+    fontVariant: ['tabular-nums'],
   },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     alignSelf: 'flex-start',
-    marginTop: 4,
-    paddingVertical: 2,
-    paddingHorizontal: 8,
+    marginTop: 7,
+    paddingVertical: 3,
+    paddingHorizontal: 9,
     borderRadius: radii.full,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceSecondary,
     borderWidth: 1,
     borderColor: colors.border,
   },
@@ -1448,7 +3136,7 @@ const styles = StyleSheet.create({
     borderColor: colors.warningBorder,
   },
   statusPillText: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontFamily: typography.fontMedium,
     color: colors.textSecondary,
   },
@@ -1460,19 +3148,142 @@ const styles = StyleSheet.create({
     color: colors.warningForeground,
     fontFamily: typography.fontBold,
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    justifyContent: 'center',
+  docActionBar: {
+    flexDirection: 'row',
     alignItems: 'center',
-    padding: spacing.lg,
+    gap: spacing.xs + 2,
+    marginTop: spacing.md,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
   },
-  modalContent: {
+  docActionPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    height: 34,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceSecondary,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  docActionText: {
+    fontSize: 12,
+    fontFamily: typography.fontSemiBold,
+    color: colors.primaryDark,
+  },
+  docActionTextMuted: {
+    fontSize: 12,
+    fontFamily: typography.fontSemiBold,
+    color: colors.textPrimary,
+  },
+  docDeletePill: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+
+  /* Sticky Bottom Dock */
+  stickyDock: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 2,
+    paddingTop: spacing.sm + 2,
+    paddingHorizontal: 2,
+    backgroundColor: colors.background,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
+  },
+  dockSecondaryBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    ...shadows.sm,
+  },
+  dockSecondaryText: {
+    fontSize: 13.5,
+    fontFamily: typography.fontSemiBold,
+    color: colors.primaryDark,
+  },
+  dockPrimaryBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: colors.primaryDark,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    ...shadows.hover,
+  },
+  dockPrimaryText: {
+    fontSize: 13.5,
+    fontFamily: typography.fontSemiBold,
+    color: '#FFFFFF',
+  },
+  btnDisabled: {
+    opacity: 0.6,
+  },
+
+  /* Sheet Modals */
+  sheetOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  modalBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(18, 9, 28, 0.48)',
+  },
+  sheetHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    alignSelf: 'center',
+    marginBottom: spacing.md,
+  },
+  sheetCard: {
     width: '100%',
-    maxWidth: 400,
+    maxWidth: 480,
     backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm + 4,
+    ...shadows.modal,
+  },
+  rescheduleSheet: {
+    width: '100%',
+    maxWidth: 480,
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm + 4,
     ...shadows.modal,
   },
   modalHeader: {
@@ -1482,36 +3293,65 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   modalTitle: {
-    fontSize: 16,
+    fontSize: 17,
     fontFamily: typography.fontBold,
     color: colors.textPrimary,
+    letterSpacing: -0.25,
+  },
+  modalCloseCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.surfaceSecondary,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modalDocName: {
     fontSize: 13,
     fontFamily: typography.fontSemiBold,
-    color: colors.primary,
-    marginBottom: spacing.xs,
+    color: colors.primaryDark,
+    marginBottom: 4,
   },
   modalSubtitle: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontFamily: typography.fontRegular,
     color: colors.textSecondary,
     marginBottom: spacing.md,
   },
   statusOption: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
+    alignItems: 'center',
+    gap: spacing.sm + 2,
     padding: spacing.md,
-    borderRadius: radii.md,
+    borderRadius: 16,
     borderWidth: 1.5,
     borderColor: colors.border,
     backgroundColor: colors.background,
     marginBottom: spacing.sm,
   },
-  statusOptionSelected: {
-    borderColor: colors.primary,
-    backgroundColor: colors.surfaceSecondary,
+  statusOptionVerified: {
+    borderColor: colors.successBorder,
+    backgroundColor: colors.successLight,
+  },
+  statusOptionRectify: {
+    borderColor: colors.warningBorder,
+    backgroundColor: colors.warningLight,
+  },
+  optionIconVerified: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: colors.successLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  optionIconRectify: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: colors.warningLight,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   statusOptionTitle: {
     fontSize: 14,
@@ -1520,66 +3360,89 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   statusOptionDesc: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontFamily: typography.fontRegular,
     color: colors.textSecondary,
     lineHeight: 15,
+  },
+  radioRing: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioRingActive: {
+    borderColor: colors.successForeground,
+  },
+  radioRingActiveWarn: {
+    borderColor: colors.warningForeground,
+  },
+  radioDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.successForeground,
+  },
+  radioDotWarn: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.warningForeground,
   },
   modalSavingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
-    marginTop: spacing.sm,
+    marginTop: spacing.xs,
   },
   modalSavingText: {
     fontSize: 12,
     fontFamily: typography.fontMedium,
     color: colors.textSecondary,
   },
-  rescheduleActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    backgroundColor: 'rgba(19, 34, 56, 0.05)',
-    borderRadius: radii.sm,
-    marginTop: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.divider,
-  },
-  rescheduleActionBtnText: {
-    fontSize: 12,
-    fontFamily: typography.fontBold,
-    color: colors.primary,
-  },
-  rescheduleModalContent: {
-    width: '100%',
-    maxWidth: 420,
-    maxHeight: '90%',
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    padding: spacing.md,
-    ...shadows.modal,
-  },
-  modalBackdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-  },
+
+  /* Reschedule Form */
   rescheduleScrollContent: {
     gap: spacing.xs,
-    paddingBottom: spacing.xs,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.sm,
   },
   rescheduleCaseName: {
     fontSize: 12,
     fontFamily: typography.fontSemiBold,
-    color: colors.primary,
+    color: colors.textSecondary,
     marginTop: 2,
+  },
+  quickDateRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    marginTop: 4,
+    marginBottom: spacing.xxs,
+  },
+  quickDateChip: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    backgroundColor: colors.surfaceSecondary,
+    borderRadius: radii.full,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  quickDateChipActive: {
+    backgroundColor: colors.primaryDark,
+    borderColor: colors.primaryDark,
+  },
+  quickDateText: {
+    fontSize: 11.5,
+    fontFamily: typography.fontSemiBold,
+    color: colors.primaryDark,
+  },
+  quickDateTextActive: {
+    color: '#FFFFFF',
   },
   notesSection: {
     marginTop: spacing.xs,
@@ -1593,49 +3456,46 @@ const styles = StyleSheet.create({
   notesTitleWithIcon: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   notesLabel: {
     fontSize: 11,
     fontFamily: typography.fontSemiBold,
-    fontWeight: typography.weights.semibold,
     color: colors.textPrimary,
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
   },
   confidentialBadge: {
-    backgroundColor: colors.surfaceSecondary,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.lavenderSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: radii.full,
   },
   confidentialBadgeText: {
     fontSize: 10,
-    fontFamily: typography.fontMedium,
-    color: colors.textSecondary,
+    fontFamily: typography.fontBold,
+    color: colors.primaryDark,
   },
   notesInput: {
     backgroundColor: colors.inputBackground,
     borderWidth: 1,
     borderColor: colors.inputBorder,
-    borderRadius: 10,
-    padding: spacing.sm + 2,
-    fontSize: 13,
+    borderRadius: 14,
+    padding: spacing.sm + 4,
+    fontSize: 13.5,
     color: colors.textPrimary,
     fontFamily: typography.fontRegular,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   notesFooterRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginTop: 4,
+    marginTop: 5,
     gap: spacing.sm,
   },
   notesDisclaimerText: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontFamily: typography.fontRegular,
     color: colors.textTertiary,
     flex: 1,
@@ -1645,70 +3505,33 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: typography.fontMedium,
     color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
-  dossierNotesBox: {
-    backgroundColor: colors.primaryLight,
-    borderRadius: radii.sm,
-    padding: spacing.sm,
-    marginTop: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  dossierNotesLabel: {
-    fontSize: 11,
-    fontFamily: typography.fontBold,
-    color: colors.primary,
-    marginLeft: 4,
-  },
-  dossierNotesText: {
-    fontSize: 13,
-    fontFamily: typography.fontRegular,
-    color: colors.textPrimary,
-    marginTop: 4,
-    lineHeight: 18,
-  },
-  quickDateRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-    marginTop: 4,
-    marginBottom: spacing.xxs,
-  },
-  quickDateChip: {
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    backgroundColor: colors.surfaceSecondary,
-    borderRadius: radii.full,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  quickDateText: {
-    fontSize: 11,
-    fontFamily: typography.fontMedium,
-    color: colors.primary,
-  },
-  quickTimeChipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  quickTimeTextActive: {
-    color: '#FFFFFF',
-    fontFamily: typography.fontBold,
-  },
-  checkboxRow: {
+  urgentToggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
+    gap: spacing.sm + 2,
+    padding: spacing.sm + 3,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSecondary,
+    marginTop: spacing.xs,
+  },
+  urgentToggleRowActive: {
+    borderColor: 'rgba(220, 38, 38, 0.30)',
+    backgroundColor: '#FEF2F2',
   },
   checkbox: {
     width: 22,
     height: 22,
-    borderRadius: radii.sm,
+    borderRadius: 7,
     borderWidth: 1.5,
     borderColor: colors.border,
+    backgroundColor: colors.card,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   checkboxActive: {
     backgroundColor: colors.danger,
@@ -1716,8 +3539,14 @@ const styles = StyleSheet.create({
   },
   checkboxLabel: {
     fontSize: 13,
-    fontFamily: typography.fontMedium,
+    fontFamily: typography.fontSemiBold,
     color: colors.textPrimary,
+  },
+  checkboxSub: {
+    fontSize: 11,
+    fontFamily: typography.fontRegular,
+    color: colors.textSecondary,
+    marginTop: 1,
   },
   modalActionButtons: {
     flexDirection: 'row',
@@ -1731,7 +3560,7 @@ const styles = StyleSheet.create({
   },
   clearHearingBtnText: {
     fontSize: 12,
-    fontFamily: typography.fontMedium,
+    fontFamily: typography.fontSemiBold,
     color: colors.danger,
     textDecorationLine: 'underline',
   },
