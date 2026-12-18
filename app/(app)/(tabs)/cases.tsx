@@ -2,58 +2,42 @@ import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
+  TextInput,
   StyleSheet,
   TouchableOpacity,
   FlatList,
   RefreshControl,
-  ImageBackground,
   useWindowDimensions,
   Platform,
-  type ViewStyle,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Plus,
   Trash2,
-  Scale,
-  CalendarClock,
-  Briefcase,
-  AlertCircle,
-  CheckCircle2,
-  Archive,
-  Gavel,
-  Landmark,
+  Building2,
+  User,
   Calendar,
+  CalendarX,
   ChevronRight,
-  type LucideIcon,
+  Plus,
+  Search,
+  XCircle,
 } from 'lucide-react-native';
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
-import { AppHeader } from '@/components/layout/AppHeader';
-import { SearchFilterBar } from '@/components/ui/SearchFilterBar';
-import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { casesService } from '@/services/cases.service';
 import { CaseRecord } from '@/types';
-import { colors, spacing, typography, radii, shadows } from '@/theme';
+import { colors, spacing, typography, radii } from '@/theme';
 
-const IMAGE_ASSETS = {
-  activeCasesBg:
-    'https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c1/The_scales_of_justice_%284984060658%29.jpg/1280px-The_scales_of_justice_%284984060658%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=thumbnail',
-  pendingHearingsBg:
-    'https://upload.wikimedia.org/wikipedia/commons/1/13/North_on_main_floor_of_Historic_Utah_County_Courthouse%2C_Jul_15.jpg?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=original',
-} as const;
-
-const IMAGE_HEADERS =
-  Platform.OS === 'web'
-    ? undefined
-    : { 'User-Agent': 'AdvocateCaseHub/1.0 (mobile-app)' };
-
-const FILTER_TABS = ['All Cases', 'High Priority', 'Archived'];
+const SEGMENTS = [
+  { label: 'All Cases', filter: 'all' },
+  { label: 'Priority', filter: 'high_priority' },
+  { label: 'Archived', filter: 'archived' },
+] as const;
 
 function hasScheduledHearing(hearing?: string): boolean {
   return Boolean(hearing && hearing !== 'None' && hearing.trim() !== '');
@@ -67,13 +51,12 @@ export default function CasesScreen() {
 
   const [activeTab, setActiveTab] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [caseToDelete, setCaseToDelete] = useState<CaseRecord | null>(null);
 
   const isCompact = width < 360;
   const isTablet = width >= 680;
-
-  const filterParam =
-    activeTab === 1 ? 'high_priority' : activeTab === 2 ? 'archived' : 'all';
+  const filterParam = SEGMENTS[activeTab].filter;
 
   const {
     data: cases = [],
@@ -121,15 +104,10 @@ export default function CasesScreen() {
     let urgent = 0;
 
     for (const c of cases) {
-      if (c.status !== 'archived' && c.status !== 'disposed') {
-        active += 1;
-      }
-      if (hasScheduledHearing(c.hearing)) {
-        pending += 1;
-      }
-      if (c.urgent) {
-        urgent += 1;
-      }
+      const inactive = c.status === 'archived' || c.status === 'disposed';
+      if (!inactive) active += 1;
+      if (hasScheduledHearing(c.hearing)) pending += 1;
+      if (c.urgent && !inactive) urgent += 1;
     }
 
     return {
@@ -138,6 +116,23 @@ export default function CasesScreen() {
       urgentCount: urgent,
     };
   }, [cases]);
+
+  const headerSubtitle = useMemo(() => {
+    if (isLoading) return 'Syncing your legal docket...';
+    const trimmed = searchQuery.trim();
+    if (trimmed) {
+      return `${filteredCases.length} matching "${trimmed}"`;
+    }
+    const label =
+      activeTab === 1
+        ? 'high priority'
+        : activeTab === 2
+        ? 'archived'
+        : 'active docket';
+    return `${filteredCases.length} ${
+      filteredCases.length === 1 ? 'matter' : 'matters'
+    } · ${label}`;
+  }, [activeTab, filteredCases.length, isLoading, searchQuery]);
 
   const floatingBottomClearance = Math.max(insets.bottom, 12) + 104;
 
@@ -148,33 +143,10 @@ export default function CasesScreen() {
       const isUrgent = Boolean(item.urgent && !isInactive);
       const hearingScheduled = hasScheduledHearing(item.hearing);
 
-      let CardIcon: LucideIcon = Briefcase;
-      let emblemOuterStyle: ViewStyle = styles.emblemOuterDefault;
-      let emblemInnerStyle: ViewStyle = styles.emblemInnerDefault;
-      let emblemColor: string = colors.primaryDark;
-      let accentBarStyle: ViewStyle = styles.accentActive;
-
-      if (isUrgent) {
-        CardIcon = AlertCircle;
-        emblemOuterStyle = styles.emblemOuterUrgent;
-        emblemInnerStyle = styles.emblemInnerUrgent;
-        emblemColor = colors.danger;
-        accentBarStyle = styles.accentUrgent;
-      } else if (isInactive) {
-        CardIcon = item.status === 'disposed' ? CheckCircle2 : Archive;
-        emblemOuterStyle = styles.emblemOuterMuted;
-        emblemInnerStyle = styles.emblemInnerMuted;
-        emblemColor = colors.textSecondary;
-        accentBarStyle = styles.accentMuted;
-      }
-
-      const judgeInitial =
-        item.judgeInit || item.judge?.trim().charAt(0).toUpperCase() || 'J';
-
       return (
         <TouchableOpacity
-          activeOpacity={0.86}
-          style={[styles.caseCardShadow, isUrgent && styles.caseCardUrgentBorder]}
+          activeOpacity={0.72}
+          style={[styles.card, isCompact && styles.cardCompact]}
           onPress={() =>
             router.push({
               pathname: '/(app)/cases/[caseId]',
@@ -184,170 +156,124 @@ export default function CasesScreen() {
           accessibilityRole="button"
           accessibilityLabel={`Open case ${item.number}, ${item.title}`}
         >
-          <View style={styles.caseCardClip}>
-            {/* Left status indicator rail */}
-            <View style={[styles.accentBar, accentBarStyle]} />
-
-            {/* Subtle architectural watermark */}
-            <View pointerEvents="none" style={styles.cardWatermark}>
-              <Scale
-                size={84}
-                color={
-                  isUrgent
-                    ? 'rgba(220, 38, 38, 0.045)'
-                    : 'rgba(67, 41, 102, 0.04)'
-                }
-                strokeWidth={1.3}
-              />
-            </View>
-
-            <View
-              style={[
-                styles.caseCardBody,
-                isCompact && styles.caseCardBodyCompact,
-              ]}
-            >
-              {/* Header: Emblem + Case Number + Status + Delete */}
-              <View style={styles.cardHeader}>
-                <View style={styles.headerLeftCluster}>
-                  <View style={[styles.cardEmblemOuter, emblemOuterStyle]}>
-                    <View style={[styles.cardEmblemInner, emblemInnerStyle]}>
-                      <CardIcon size={14} color={emblemColor} strokeWidth={2} />
-                    </View>
-                  </View>
-
-                  <View style={styles.numberRow}>
-                    <View style={styles.caseNumberChip}>
-                      <Text
-                        style={[styles.caseNumber, styles.tabularText]}
-                        numberOfLines={1}
-                        ellipsizeMode="middle"
-                      >
-                        {item.number}
-                      </Text>
-                    </View>
-
-                    {isUrgent ? (
-                      <View style={styles.badgeSlot}>
-                        <StatusBadge label="Urgent" variant="urgent" showDot />
-                      </View>
-                    ) : isInactive ? (
-                      <View style={styles.mutedStatusChip}>
-                        <Text style={styles.mutedStatusText}>
-                          {item.status === 'disposed' ? 'Disposed' : 'Archived'}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  onPress={() => setCaseToDelete(item)}
-                  style={styles.deleteButton}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Delete ${item.number}`}
-                >
-                  <Trash2 size={15} color={colors.textTertiary} strokeWidth={1.9} />
-                </TouchableOpacity>
-              </View>
-
-              {/* Title & Matter Type Pill */}
-              <Text style={styles.caseTitle} numberOfLines={2}>
-                {item.title}
+          {/* Top Meta Line */}
+          <View style={styles.cardTopRow}>
+            <View style={styles.cardMetaLeft}>
+              <Text
+                style={styles.caseNumber}
+                numberOfLines={1}
+                ellipsizeMode="middle"
+              >
+                {item.number}
               </Text>
               {Boolean(item.type) && (
-                <View style={styles.caseTypePill}>
-                  <Gavel size={11} color={colors.textSecondary} strokeWidth={1.9} />
-                  <Text style={styles.caseTypeText} numberOfLines={1}>
+                <>
+                  <Text style={styles.metaSep}>·</Text>
+                  <Text style={styles.caseType} numberOfLines={1}>
                     {item.type}
+                  </Text>
+                </>
+              )}
+            </View>
+
+            <View style={styles.cardTopRight}>
+              {isUrgent && (
+                <View style={styles.urgentTag}>
+                  <View style={styles.urgentTagDot} />
+                  <Text style={styles.urgentTagText}>Urgent</Text>
+                </View>
+              )}
+              {isInactive && (
+                <View style={styles.neutralTag}>
+                  <Text style={styles.neutralTagText}>
+                    {item.status === 'disposed' ? 'Disposed' : 'Archived'}
                   </Text>
                 </View>
               )}
+              <TouchableOpacity
+                onPress={() => setCaseToDelete(item)}
+                style={styles.deleteBtn}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${item.number}`}
+              >
+                <Trash2 size={15} color={colors.textTertiary} strokeWidth={1.85} />
+              </TouchableOpacity>
+            </View>
+          </View>
 
-              {/* Court & Judge Metadata Container */}
-              <View style={styles.metaBlock}>
-                <View style={styles.metaRow}>
-                  <View style={styles.metaIconSlot}>
-                    <Landmark
-                      size={13}
-                      color={colors.primaryDark}
-                      strokeWidth={1.9}
-                    />
-                  </View>
-                  <Text style={styles.metaLabel}>Court</Text>
-                  <Text style={styles.metaValue} numberOfLines={1}>
-                    {item.court}
-                  </Text>
-                </View>
+          {/* Primary Matter Title */}
+          <Text
+            style={[
+              styles.caseTitle,
+              isInactive && styles.caseTitleMuted,
+            ]}
+            numberOfLines={2}
+          >
+            {item.title}
+          </Text>
 
-                <View style={styles.metaDivider} />
+          {/* Court & Judge Details */}
+          <View style={styles.detailsStack}>
+            <View style={styles.detailLine}>
+              <Building2 size={14} color={colors.textTertiary} strokeWidth={1.8} />
+              <Text style={styles.detailText} numberOfLines={1}>
+                {item.court}
+              </Text>
+            </View>
 
-                <View style={styles.metaRow}>
-                  <View style={styles.metaIconSlot}>
-                    <View style={styles.judgeRing}>
-                      <Text style={styles.judgeBadgeText}>{judgeInitial}</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.metaLabel}>Judge</Text>
-                  <Text style={styles.metaValue} numberOfLines={1}>
-                    {item.judge}
-                  </Text>
-                </View>
-              </View>
+            <View style={styles.detailLine}>
+              <User size={14} color={colors.textTertiary} strokeWidth={1.8} />
+              <Text style={styles.detailText} numberOfLines={1}>
+                {item.judge}
+              </Text>
+            </View>
+          </View>
 
-              {/* Footer: Hearing Pill + Open Chevron */}
-              <View style={styles.cardFooter}>
-                <View
-                  style={[
-                    styles.hearingPill,
-                    isUrgent && hearingScheduled && styles.hearingPillUrgent,
-                    !hearingScheduled && styles.hearingPillMuted,
-                  ]}
-                >
-                  {hearingScheduled ? (
-                    <CalendarClock
-                      size={13}
-                      color={isUrgent ? colors.danger : colors.primaryDark}
-                      strokeWidth={1.9}
-                    />
-                  ) : (
-                    <Calendar
-                      size={13}
-                      color={colors.textTertiary}
-                      strokeWidth={1.9}
-                    />
-                  )}
+          {/* Hairline Footer */}
+          <View style={styles.cardDivider} />
+
+          <View style={styles.cardFooter}>
+            <View style={styles.hearingWrap}>
+              {hearingScheduled ? (
+                <Calendar
+                  size={14}
+                  color={isUrgent ? colors.danger : colors.primaryDark}
+                  strokeWidth={1.85}
+                />
+              ) : (
+                <CalendarX
+                  size={14}
+                  color={colors.textTertiary}
+                  strokeWidth={1.85}
+                />
+              )}
+              <Text
+                style={[
+                  styles.hearingLabel,
+                  !hearingScheduled && styles.hearingLabelMuted,
+                ]}
+                numberOfLines={1}
+              >
+                {hearingScheduled ? 'Hearing  ' : 'No hearing scheduled'}
+                {hearingScheduled && (
                   <Text
                     style={[
-                      styles.hearingText,
-                      styles.tabularText,
-                      isUrgent && hearingScheduled && styles.hearingTextUrgent,
-                      !hearingScheduled && styles.hearingTextMuted,
+                      styles.hearingDate,
+                      isUrgent && styles.hearingDateUrgent,
                     ]}
-                    numberOfLines={1}
-                    ellipsizeMode="tail"
                   >
-                    {hearingScheduled
-                      ? `Next Hearing: ${item.hearing}`
-                      : 'No hearing scheduled'}
+                    {item.hearing}
                   </Text>
-                </View>
-
-                <View
-                  style={[
-                    styles.chevronCircle,
-                    isUrgent && styles.chevronCircleUrgent,
-                  ]}
-                >
-                  <ChevronRight
-                    size={15}
-                    color={isUrgent ? colors.danger : colors.primaryDark}
-                    strokeWidth={2.1}
-                  />
-                </View>
-              </View>
+                )}
+              </Text>
             </View>
+
+            <ChevronRight
+              size={16}
+              color={colors.textTertiary}
+              strokeWidth={1.9}
+            />
           </View>
         </TouchableOpacity>
       );
@@ -357,177 +283,160 @@ export default function CasesScreen() {
 
   return (
     <ScreenContainer>
-      <View
-        style={[
-          styles.responsiveShell,
-          isTablet && styles.tabletShell,
-        ]}
-      >
-        <AppHeader
-          title="Case Management"
-          subtitle="Active docket & legal proceedings"
-          rightAction={
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => router.push('/(app)/cases/new')}
-              style={[
-                styles.addCaseBtn,
-                isCompact && styles.addCaseBtnCompact,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Add new case"
-            >
-              <Plus size={17} color={colors.textInverse} strokeWidth={2.2} />
-              {!isCompact && (
-                <Text style={styles.addCaseBtnText}>Add Case</Text>
-              )}
-            </TouchableOpacity>
-          }
-        />
+      <View style={[styles.shell, isTablet && styles.tabletShell]}>
+        {/* Minimal Header */}
+        <View style={styles.header}>
+          <View style={styles.headerTextCol}>
+            <Text style={styles.headerTitle}>Cases</Text>
+            <Text style={styles.headerSubtitle} numberOfLines={1}>
+              {headerSubtitle}
+            </Text>
+          </View>
 
-        {/* Photo-Backed Executive KPI Row */}
-        <View style={[styles.kpiRow, isCompact && styles.kpiRowCompact]}>
           <TouchableOpacity
-            activeOpacity={0.9}
-            style={styles.kpiCardShadow}
+            activeOpacity={0.85}
+            onPress={() => router.push('/(app)/cases/new')}
+            style={styles.addBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Add new case"
+          >
+            <Plus size={21} color={colors.textInverse} strokeWidth={2.2} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Unified 3-Metric Summary Strip */}
+        <View style={styles.statsBar}>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={styles.statCell}
             onPress={() => setActiveTab(0)}
             accessibilityRole="button"
-            accessibilityLabel={`Active Cases ${activeCasesCount}`}
+            accessibilityLabel={`Active cases ${activeCasesCount}`}
           >
-            <View style={styles.kpiCardClip}>
-              <ImageBackground
-                source={{
-                  uri: IMAGE_ASSETS.activeCasesBg,
-                  headers: IMAGE_HEADERS,
-                }}
-                resizeMode="cover"
-                style={styles.kpiBg}
-                imageStyle={styles.activeBgImage}
-              >
-                <View style={styles.activeScrim} />
-                <View style={styles.glowLavender} />
-
-                <View
-                  style={[styles.kpiInner, isCompact && styles.kpiInnerCompact]}
-                >
-                  <View style={styles.kpiEmblemOuterDark}>
-                    <View style={styles.kpiEmblemInnerDark}>
-                      <Scale
-                        size={isCompact ? 15 : 17}
-                        color="#FFFFFF"
-                        strokeWidth={1.9}
-                      />
-                    </View>
-                  </View>
-
-                  <View style={styles.kpiTextCol}>
-                    <Text style={styles.kpiEyebrowLavender} numberOfLines={1}>
-                      DOCKET
-                    </Text>
-                    <Text
-                      style={[
-                        styles.kpiValueDark,
-                        isCompact && styles.kpiValueCompact,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {activeCasesCount}
-                    </Text>
-                    <Text style={styles.kpiLabelDark} numberOfLines={1}>
-                      Active Cases
-                    </Text>
-                  </View>
-                </View>
-              </ImageBackground>
+            <Text style={styles.statValue}>{activeCasesCount}</Text>
+            <View style={styles.statLabelRow}>
+              <View style={[styles.statDot, styles.statDotPrimary]} />
+              <Text style={styles.statLabel} numberOfLines={1}>
+                Active
+              </Text>
             </View>
           </TouchableOpacity>
 
+          <View style={styles.statDivider} />
+
           <TouchableOpacity
-            activeOpacity={0.9}
-            style={styles.kpiCardShadow}
+            activeOpacity={0.7}
+            style={styles.statCell}
             onPress={() => router.push('/(app)/(tabs)/calendar')}
             accessibilityRole="button"
-            accessibilityLabel={`Pending Hearings ${pendingHearingsCount}`}
+            accessibilityLabel={`Hearings scheduled ${pendingHearingsCount}`}
           >
-            <View style={styles.kpiCardClip}>
-              <ImageBackground
-                source={{
-                  uri: IMAGE_ASSETS.pendingHearingsBg,
-                  headers: IMAGE_HEADERS,
-                }}
-                resizeMode="cover"
-                style={styles.kpiBg}
-                imageStyle={styles.hearingsBgImage}
-              >
-                <View style={styles.hearingsScrim} />
-                <View style={styles.glowAmber} />
+            <Text style={styles.statValue}>{pendingHearingsCount}</Text>
+            <View style={styles.statLabelRow}>
+              <View style={[styles.statDot, styles.statDotMuted]} />
+              <Text style={styles.statLabel} numberOfLines={1}>
+                Hearings
+              </Text>
+            </View>
+          </TouchableOpacity>
 
-                <View
-                  style={[styles.kpiInner, isCompact && styles.kpiInnerCompact]}
-                >
-                  <View style={styles.kpiEmblemOuterAmber}>
-                    <View style={styles.kpiEmblemInnerAmber}>
-                      <CalendarClock
-                        size={isCompact ? 15 : 17}
-                        color="#FFFBEB"
-                        strokeWidth={1.9}
-                      />
-                    </View>
-                  </View>
+          <View style={styles.statDivider} />
 
-                  <View style={styles.kpiTextCol}>
-                    <Text style={styles.kpiEyebrowAmber} numberOfLines={1}>
-                      SCHEDULE
-                    </Text>
-                    <Text
-                      style={[
-                        styles.kpiValueDark,
-                        isCompact && styles.kpiValueCompact,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {pendingHearingsCount}
-                    </Text>
-                    <Text style={styles.kpiLabelAmber} numberOfLines={1}>
-                      Pending Hearings
-                    </Text>
-                  </View>
-                </View>
-              </ImageBackground>
+          <TouchableOpacity
+            activeOpacity={0.7}
+            style={styles.statCell}
+            onPress={() => setActiveTab(1)}
+            accessibilityRole="button"
+            accessibilityLabel={`Urgent cases ${urgentCount}`}
+          >
+            <Text
+              style={[
+                styles.statValue,
+                urgentCount > 0 && styles.statValueDanger,
+              ]}
+            >
+              {urgentCount}
+            </Text>
+            <View style={styles.statLabelRow}>
+              <View
+                style={[
+                  styles.statDot,
+                  urgentCount > 0
+                    ? styles.statDotDanger
+                    : styles.statDotNeutral,
+                ]}
+              />
+              <Text style={styles.statLabel} numberOfLines={1}>
+                Urgent
+              </Text>
             </View>
           </TouchableOpacity>
         </View>
 
-        {/* Search & Filter Bar */}
-        <SearchFilterBar
-          searchPlaceholder="Search by case number, title, or court..."
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          filters={FILTER_TABS}
-          activeFilterIndex={activeTab}
-          onSelectFilter={setActiveTab}
-        />
+        {/* Search Field */}
+        <View
+          style={[
+            styles.searchBox,
+            isSearchFocused && styles.searchBoxFocused,
+          ]}
+        >
+          <Search
+            size={17}
+            color={isSearchFocused ? colors.primaryDark : colors.textTertiary}
+            strokeWidth={1.9}
+          />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            onFocus={() => setIsSearchFocused(true)}
+            onBlur={() => setIsSearchFocused(false)}
+            placeholder="Search case no., title, court, or judge"
+            placeholderTextColor={colors.textTertiary}
+            returnKeyType="search"
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.searchInput}
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity
+              onPress={() => setSearchQuery('')}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+            >
+              <XCircle size={17} color={colors.textTertiary} strokeWidth={1.9} />
+            </TouchableOpacity>
+          )}
+        </View>
 
-        {/* Subtle Results Meta Strip */}
-        {!isLoading && !isError && cases.length > 0 && (
-          <View style={styles.summaryStrip}>
-            <Text style={[styles.summaryCount, styles.tabularText]}>
-              {filteredCases.length}{' '}
-              {filteredCases.length === 1 ? 'matter' : 'matters'}
-              {searchQuery.trim() ? ' matched' : ''}
-            </Text>
-            {urgentCount > 0 && activeTab !== 2 && (
-              <View style={styles.urgentSummaryChip}>
-                <View style={styles.urgentDot} />
-                <Text style={[styles.urgentSummaryText, styles.tabularText]}>
-                  {urgentCount} urgent
+        {/* Segmented Control */}
+        <View style={styles.segmentTrack}>
+          {SEGMENTS.map((seg, idx) => {
+            const active = activeTab === idx;
+            return (
+              <TouchableOpacity
+                key={seg.filter}
+                activeOpacity={0.8}
+                onPress={() => setActiveTab(idx)}
+                style={[styles.segmentItem, active && styles.segmentItemActive]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
+                <Text
+                  style={[
+                    styles.segmentText,
+                    active && styles.segmentTextActive,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {seg.label}
                 </Text>
-              </View>
-            )}
-          </View>
-        )}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
 
-        {/* List / Async States */}
+        {/* Case List / States */}
         {isLoading ? (
           <LoadingState message="Loading practice case filings..." />
         ) : isError ? (
@@ -543,6 +452,8 @@ export default function CasesScreen() {
             renderItem={renderCaseItem}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            removeClippedSubviews={Platform.OS === 'android'}
             refreshControl={
               <RefreshControl
                 refreshing={isRefetching}
@@ -579,7 +490,7 @@ export default function CasesScreen() {
         )}
       </View>
 
-      {/* Confirmation Dialog for Destructive Action */}
+      {/* Delete Confirmation */}
       <ConfirmDialog
         visible={!!caseToDelete}
         title="Delete Case Matter"
@@ -599,528 +510,375 @@ export default function CasesScreen() {
 }
 
 const styles = StyleSheet.create({
-  responsiveShell: {
+  shell: {
     flex: 1,
     width: '100%',
   },
   tabletShell: {
-    maxWidth: 860,
+    maxWidth: 820,
     alignSelf: 'center',
   },
-  tabularText: {
-    fontVariant: ['tabular-nums'],
-  },
 
-  /* Header Action Pill */
-  addCaseBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    backgroundColor: colors.primaryDark,
-    paddingHorizontal: spacing.md,
-    height: 38,
-    borderRadius: radii.full,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
-    ...shadows.sm,
-  },
-  addCaseBtnCompact: {
-    width: 38,
-    paddingHorizontal: 0,
-  },
-  addCaseBtnText: {
-    fontSize: typography.sizes.bodySm,
-    lineHeight: 18,
-    fontFamily: typography.fontSemiBold,
-    color: colors.textInverse,
-  },
-
-  /* Photo-Backed KPI Row */
-  kpiRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    gap: spacing.md,
-    marginBottom: spacing.md,
-  },
-  kpiRowCompact: {
-    gap: spacing.sm,
-  },
-  kpiCardShadow: {
-    flex: 1,
-    minWidth: 0,
-    borderRadius: radii.xl,
-    backgroundColor: colors.primaryDark,
-    ...shadows.hover,
-  },
-  kpiCardClip: {
-    flex: 1,
-    borderRadius: radii.xl,
-    overflow: 'hidden',
-  },
-  kpiBg: {
-    flex: 1,
-    minHeight: 96,
-  },
-  activeBgImage: {
-    opacity: 0.54,
-    borderRadius: radii.xl,
-    transform: [{ scale: 1.25 }, { translateX: -6 }],
-  },
-  hearingsBgImage: {
-    opacity: 0.54,
-    borderRadius: radii.xl,
-    transform: [{ scale: 1.2 }, { translateX: 8 }],
-  },
-  activeScrim: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(24, 14, 38, 0.80)',
-  },
-  hearingsScrim: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(54, 31, 14, 0.80)',
-  },
-  glowLavender: {
-    position: 'absolute',
-    right: -24,
-    bottom: -30,
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    backgroundColor: 'rgba(226, 221, 231, 0.14)',
-  },
-  glowAmber: {
-    position: 'absolute',
-    right: -24,
-    bottom: -30,
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    backgroundColor: 'rgba(251, 191, 36, 0.18)',
-  },
-  kpiInner: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    gap: spacing.sm + 2,
-  },
-  kpiInnerCompact: {
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: spacing.sm + 2,
-    gap: spacing.sm,
-  },
-  kpiEmblemOuterDark: {
-    padding: 3.5,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.10)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.20)',
-    flexShrink: 0,
-  },
-  kpiEmblemInnerDark: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  kpiEmblemOuterAmber: {
-    padding: 3.5,
-    borderRadius: 14,
-    backgroundColor: 'rgba(251, 191, 36, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(253, 224, 71, 0.30)',
-    flexShrink: 0,
-  },
-  kpiEmblemInnerAmber: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: 'rgba(217, 119, 6, 0.56)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  kpiTextCol: {
-    flex: 1,
-    minWidth: 0,
-  },
-  kpiEyebrowLavender: {
-    fontSize: 9,
-    fontWeight: typography.weights.bold,
-    color: colors.lavenderSoft,
-    letterSpacing: 0.9,
-    marginBottom: 1,
-  },
-  kpiEyebrowAmber: {
-    fontSize: 9,
-    fontWeight: typography.weights.bold,
-    color: '#FCD34D',
-    letterSpacing: 0.9,
-    marginBottom: 1,
-  },
-  kpiValueDark: {
-    fontSize: 24,
-    lineHeight: 28,
-    fontWeight: typography.weights.heavy,
-    color: colors.textInverse,
-    letterSpacing: -0.6,
-    fontVariant: ['tabular-nums'],
-  },
-  kpiValueCompact: {
-    fontSize: 21,
-    lineHeight: 25,
-  },
-  kpiLabelDark: {
-    fontSize: typography.sizes.caption,
-    lineHeight: 15,
-    color: 'rgba(237, 233, 244, 0.86)',
-    fontWeight: typography.weights.medium,
-  },
-  kpiLabelAmber: {
-    fontSize: typography.sizes.caption,
-    lineHeight: 15,
-    color: 'rgba(254, 243, 199, 0.90)',
-    fontWeight: typography.weights.medium,
-  },
-
-  /* Results Summary Strip */
-  summaryStrip: {
+  /* Header */
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: spacing.xs,
-    marginBottom: spacing.sm,
-    paddingHorizontal: 2,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
+    gap: spacing.md,
   },
-  summaryCount: {
-    fontSize: typography.sizes.caption,
-    fontFamily: typography.fontSemiBold,
+  headerTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  headerTitle: {
+    fontSize: 28,
+    lineHeight: 33,
+    fontFamily: typography.fontBold,
+    color: colors.textPrimary,
+    letterSpacing: -0.6,
+  },
+  headerSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: typography.fontRegular,
     color: colors.textSecondary,
-    letterSpacing: 0.2,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
-  urgentSummaryChip: {
+  addBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: colors.primaryDark,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    ...Platform.select({
+      ios: {
+        shadowColor: colors.primaryDark,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.22,
+        shadowRadius: 8,
+      },
+      android: { elevation: 4 },
+      default: {},
+    }),
+  },
+
+  /* Unified Stats Strip */
+  statsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: spacing.md - 2,
+    marginBottom: spacing.md,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.04,
+        shadowRadius: 8,
+      },
+      android: { elevation: 1 },
+      default: {},
+    }),
+  },
+  statCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xs,
+  },
+  statDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: colors.border,
+  },
+  statValue: {
+    fontSize: 20,
+    lineHeight: 24,
+    fontFamily: typography.fontBold,
+    color: colors.textPrimary,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.4,
+  },
+  statValueDanger: {
+    color: colors.danger,
+  },
+  statLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3,
-    borderRadius: radii.full,
-    backgroundColor: 'rgba(220, 38, 38, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(220, 38, 38, 0.16)',
+    marginTop: 2,
   },
-  urgentDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+  statDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+  },
+  statDotPrimary: {
+    backgroundColor: colors.primaryDark,
+  },
+  statDotMuted: {
+    backgroundColor: colors.textSecondary,
+  },
+  statDotDanger: {
     backgroundColor: colors.danger,
   },
-  urgentSummaryText: {
-    fontSize: 11,
-    fontFamily: typography.fontSemiBold,
-    color: colors.danger,
+  statDotNeutral: {
+    backgroundColor: colors.textTertiary,
+  },
+  statLabel: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    fontFamily: typography.fontMedium,
+    color: colors.textSecondary,
   },
 
-  /* FlatList */
+  /* Search */
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colors.surfaceSecondary,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: spacing.sm,
+    marginBottom: spacing.sm + 2,
+  },
+  searchBoxFocused: {
+    backgroundColor: colors.surface,
+    borderColor: colors.primaryDark,
+  },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 14,
+    fontFamily: typography.fontRegular,
+    color: colors.textPrimary,
+    paddingVertical: 0,
+    ...(Platform.OS === 'web'
+      ? ({ outlineStyle: 'none' } as object)
+      : null),
+  },
+
+  /* Segmented Control */
+  segmentTrack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceSecondary,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 3,
+    marginBottom: spacing.md,
+  },
+  segmentItem: {
+    flex: 1,
+    height: 34,
+    borderRadius: radii.sm + 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xs,
+  },
+  segmentItemActive: {
+    backgroundColor: colors.surface,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.08,
+        shadowRadius: 3,
+      },
+      android: { elevation: 1 },
+      default: {},
+    }),
+  },
+  segmentText: {
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontFamily: typography.fontMedium,
+    color: colors.textSecondary,
+  },
+  segmentTextActive: {
+    color: colors.primaryDark,
+    fontFamily: typography.fontSemiBold,
+  },
+
+  /* List */
   listContent: {
     paddingTop: 2,
   },
 
   /* Case Card */
-  caseCardShadow: {
-    borderRadius: radii.xl,
-    marginBottom: spacing.md,
+  card: {
     backgroundColor: colors.surface,
+    borderRadius: radii.lg + 2,
     borderWidth: 1,
     borderColor: colors.border,
-    ...shadows.card,
-  },
-  caseCardUrgentBorder: {
-    borderColor: 'rgba(220, 38, 38, 0.22)',
-  },
-  caseCardClip: {
-    borderRadius: radii.xl - 1,
-    overflow: 'hidden',
-    flexDirection: 'row',
-    backgroundColor: colors.surface,
-    position: 'relative',
-  },
-  accentBar: {
-    width: 4,
-  },
-  accentActive: {
-    backgroundColor: colors.primaryDark,
-  },
-  accentUrgent: {
-    backgroundColor: colors.danger,
-  },
-  accentMuted: {
-    backgroundColor: colors.textTertiary,
-  },
-  cardWatermark: {
-    position: 'absolute',
-    right: -12,
-    bottom: -14,
-  },
-  caseCardBody: {
-    flex: 1,
-    minWidth: 0,
     padding: spacing.base,
+    marginBottom: spacing.sm + 4,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.045,
+        shadowRadius: 10,
+      },
+      android: { elevation: 1.5 },
+      default: {},
+    }),
   },
-  caseCardBodyCompact: {
+  cardCompact: {
     padding: spacing.md,
   },
-  cardHeader: {
+  cardTopRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'center',
     gap: spacing.sm,
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs + 3,
   },
-  headerLeftCluster: {
+  cardMetaLeft: {
     flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  cardEmblemOuter: {
-    padding: 3,
-    borderRadius: 11,
-    borderWidth: 1,
-    flexShrink: 0,
-  },
-  cardEmblemInner: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emblemOuterDefault: {
-    backgroundColor: 'rgba(67, 41, 102, 0.08)',
-    borderColor: 'rgba(67, 41, 102, 0.14)',
-  },
-  emblemInnerDefault: {
-    backgroundColor: colors.lavenderSoft,
-  },
-  emblemOuterUrgent: {
-    backgroundColor: 'rgba(220, 38, 38, 0.08)',
-    borderColor: 'rgba(220, 38, 38, 0.18)',
-  },
-  emblemInnerUrgent: {
-    backgroundColor: 'rgba(220, 38, 38, 0.14)',
-  },
-  emblemOuterMuted: {
-    backgroundColor: colors.surfaceSecondary,
-    borderColor: colors.border,
-  },
-  emblemInnerMuted: {
-    backgroundColor: colors.surfaceSecondary,
-  },
-  numberRow: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs + 2,
-  },
-  caseNumberChip: {
-    backgroundColor: colors.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3,
-    borderRadius: radii.sm,
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  caseNumber: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontFamily: typography.fontBold,
-    color: colors.primaryDark,
-    letterSpacing: 0.2,
-  },
-  badgeSlot: {
-    flexShrink: 0,
-  },
-  mutedStatusChip: {
-    flexShrink: 0,
-    backgroundColor: colors.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2.5,
-    borderRadius: radii.full,
-  },
-  mutedStatusText: {
-    fontSize: 10.5,
-    lineHeight: 14,
-    fontFamily: typography.fontSemiBold,
-    color: colors.textSecondary,
-  },
-  deleteButton: {
-    width: 30,
-    height: 30,
-    borderRadius: radii.full,
-    backgroundColor: colors.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-
-  /* Title & Type */
-  caseTitle: {
-    fontSize: 15.5,
-    lineHeight: 22,
-    fontFamily: typography.fontBold,
-    color: colors.textPrimary,
-    letterSpacing: -0.2,
-    marginBottom: spacing.xs + 2,
-  },
-  caseTypePill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.surfaceSecondary,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3.5,
-    borderRadius: radii.full,
-    marginBottom: spacing.md,
-    maxWidth: '100%',
-  },
-  caseTypeText: {
-    fontSize: 11.5,
-    lineHeight: 15,
-    fontFamily: typography.fontMedium,
-    color: colors.textSecondary,
-    flexShrink: 1,
-  },
-
-  /* Court & Judge Container */
-  metaBlock: {
-    backgroundColor: colors.surfaceSecondary,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: spacing.xs + 2,
-    marginBottom: spacing.md,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 4,
-    gap: spacing.xs + 2,
-  },
-  metaIconSlot: {
-    width: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  judgeRing: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: colors.lavenderSoft,
-    borderWidth: 1,
-    borderColor: 'rgba(67, 41, 102, 0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  judgeBadgeText: {
-    fontSize: 9,
-    fontFamily: typography.fontBold,
-    color: colors.primaryDark,
-  },
-  metaLabel: {
-    width: 46,
-    fontSize: 11.5,
-    lineHeight: 16,
-    color: colors.textSecondary,
-    fontFamily: typography.fontMedium,
-    flexShrink: 0,
-  },
-  metaValue: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 12.5,
-    lineHeight: 17,
-    color: colors.textPrimary,
-    fontFamily: typography.fontSemiBold,
-  },
-  metaDivider: {
-    height: 1,
-    backgroundColor: colors.border,
-    opacity: 0.75,
-  },
-
-  /* Card Footer */
-  cardFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  hearingPill: {
-    flexShrink: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: colors.lavenderSoft,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 5,
-    borderRadius: radii.full,
   },
-  hearingPillUrgent: {
-    backgroundColor: 'rgba(220, 38, 38, 0.10)',
-    borderWidth: 1,
-    borderColor: 'rgba(220, 38, 38, 0.16)',
-  },
-  hearingPillMuted: {
-    backgroundColor: colors.surfaceSecondary,
-  },
-  hearingText: {
+  caseNumber: {
     flexShrink: 1,
-    fontSize: 11.5,
+    fontSize: 12,
     lineHeight: 16,
     fontFamily: typography.fontSemiBold,
     color: colors.primaryDark,
+    letterSpacing: 0.35,
+    fontVariant: ['tabular-nums'],
   },
-  hearingTextUrgent: {
-    color: colors.danger,
-  },
-  hearingTextMuted: {
+  metaSep: {
+    fontSize: 12,
     color: colors.textTertiary,
-    fontFamily: typography.fontMedium,
   },
-  chevronCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: radii.full,
-    backgroundColor: colors.lavenderSoft,
+  caseType: {
+    flexShrink: 2,
+    fontSize: 12,
+    lineHeight: 16,
+    fontFamily: typography.fontRegular,
+    color: colors.textSecondary,
+  },
+  cardTopRight: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: spacing.sm,
     flexShrink: 0,
   },
-  chevronCircleUrgent: {
-    backgroundColor: 'rgba(220, 38, 38, 0.10)',
+  urgentTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#FEF2F2',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: radii.full,
+  },
+  urgentTagDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: colors.danger,
+  },
+  urgentTagText: {
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontFamily: typography.fontSemiBold,
+    color: colors.danger,
+    letterSpacing: 0.2,
+  },
+  neutralTag: {
+    backgroundColor: colors.surfaceSecondary,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderRadius: radii.full,
+  },
+  neutralTagText: {
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontFamily: typography.fontMedium,
+    color: colors.textSecondary,
+  },
+  deleteBtn: {
+    padding: 2,
+  },
+  caseTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontFamily: typography.fontBold,
+    color: colors.textPrimary,
+    letterSpacing: -0.25,
+    marginBottom: spacing.sm,
+  },
+  caseTitleMuted: {
+    color: colors.textSecondary,
+  },
+  detailsStack: {
+    gap: 5,
+  },
+  detailLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  detailText: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: typography.fontRegular,
+    color: colors.textSecondary,
+  },
+  cardDivider: {
+    height: 1,
+    backgroundColor: colors.border,
+    opacity: 0.6,
+    marginVertical: spacing.sm + 4,
+  },
+  cardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  hearingWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  hearingLabel: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontFamily: typography.fontRegular,
+    color: colors.textSecondary,
+  },
+  hearingLabelMuted: {
+    color: colors.textTertiary,
+  },
+  hearingDate: {
+    fontFamily: typography.fontSemiBold,
+    color: colors.primaryDark,
+    fontVariant: ['tabular-nums'],
+  },
+  hearingDateUrgent: {
+    color: colors.danger,
   },
 });
