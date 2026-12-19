@@ -13,12 +13,19 @@ import { AppCard } from '@/components/ui/AppCard';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/store/AuthContext';
+import { auth } from '@/services/firebase';
+import {
+  EmailAuthProvider,
+  deleteUser,
+  reauthenticateWithCredential,
+  updatePassword,
+} from 'firebase/auth';
 import { useRouter } from 'expo-router';
 import { colors, spacing, typography, radii, shadows } from '@/theme';
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { session, updateProfile, updatePreferences } = useAuth();
+  const { session, updateProfile, updatePreferences, logout } = useAuth();
   const user = session?.user;
   const [activeTab, setActiveTab] = useState<'profile' | 'notifications' | 'security' | 'billing'>('profile');
 
@@ -270,10 +277,29 @@ export default function SettingsScreen() {
             title="Update Password"
             variant="primary"
             size="md"
-            onPress={() => {
-              Alert.alert('Password Updated', 'Your security credentials have been refreshed.');
-              setCurrentPassword('');
-              setNewPassword('');
+            onPress={async () => {
+              const fbUser = auth.currentUser;
+              if (!fbUser || !fbUser.email) {
+                Alert.alert('Authentication Required', 'Please sign in again to update your password.');
+                return;
+              }
+              if (!currentPassword || newPassword.length < 6) {
+                Alert.alert('Invalid Password', 'Enter your current password and a new password (min 6 chars).');
+                return;
+              }
+              try {
+                const cred = EmailAuthProvider.credential(fbUser.email, currentPassword);
+                await reauthenticateWithCredential(fbUser, cred);
+                await updatePassword(fbUser, newPassword);
+                setCurrentPassword('');
+                setNewPassword('');
+                Alert.alert('Password Updated', 'Your Firebase Authentication password has been updated.');
+              } catch (err) {
+                Alert.alert(
+                  'Password Update Failed',
+                  err instanceof Error ? err.message : 'Unable to update password.'
+                );
+              }
             }}
             style={{ marginBottom: spacing.lg }}
           />
@@ -287,6 +313,43 @@ export default function SettingsScreen() {
               value={twoFactorAuth}
               onValueChange={setTwoFactorAuth}
               trackColor={{ false: colors.border, true: colors.primary }}
+            />
+          </View>
+
+          <View style={{ marginTop: spacing.lg, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.divider }}>
+            <Button
+              title="Delete Account"
+              variant="destructive"
+              size="md"
+              onPress={() => {
+                Alert.alert(
+                  'Delete Account Permanently?',
+                  'This will permanently remove your Firebase Authentication account. Associated case data in Firestore is retained unless cleared separately.',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete Account',
+                      style: 'destructive',
+                      onPress: async () => {
+                        try {
+                          if (auth.currentUser) {
+                            await deleteUser(auth.currentUser);
+                          }
+                          await logout();
+                          router.replace('/(auth)/login');
+                        } catch (err) {
+                          Alert.alert(
+                            'Re-authentication Required',
+                            err instanceof Error
+                              ? err.message
+                              : 'Sign out and sign back in recently before deleting your account.'
+                          );
+                        }
+                      },
+                    },
+                  ]
+                );
+              }}
             />
           </View>
         </AppCard>

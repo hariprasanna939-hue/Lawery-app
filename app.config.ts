@@ -23,7 +23,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     adaptiveIcon: {
       foregroundImage: './assets/images/android-icon-foreground.png',
-      backgroundColor: '#132238',
+      backgroundColor: '#292531',
     },
     package: 'in.advocatecasehub.app',
     googleServicesFile: './google-services.json',
@@ -40,7 +40,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     splash: {
       image: './assets/images/splash-icon.png',
       resizeMode: 'contain',
-      backgroundColor: '#132238',
+      backgroundColor: '#292531',
     },
   },
   plugins: [
@@ -52,7 +52,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'expo-notifications',
       {
         icon: './assets/images/icon.png',
-        color: '#132238',
+        color: '#292531',
       },
     ],
   ],
