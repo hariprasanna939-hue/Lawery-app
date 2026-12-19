@@ -37,6 +37,7 @@ import {
   File,
   FileText,
   FolderOpen,
+  History,
   Image as ImageIcon,
   LayoutGrid,
   Lock,
@@ -64,6 +65,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { casesService } from '@/services/cases.service';
+import { caseDiaryService } from '@/services/caseDiary.service';
 import { clientsService } from '@/services/clients.service';
 import { documentsService } from '@/services/documents.service';
 import {
@@ -255,6 +257,10 @@ export default function CaseDetailScreen() {
   const [pendingClientChange, setPendingClientChange] =
     useState<ClientRecord | null>(null);
   const [confirmRemoveClient, setConfirmRemoveClient] = useState(false);
+  const [diaryModalVisible, setDiaryModalVisible] = useState(false);
+  const [diaryStage, setDiaryStage] = useState('Hearing');
+  const [diaryBusiness, setDiaryBusiness] = useState('');
+  const [diaryAdjourned, setDiaryAdjourned] = useState(false);
 
   const {
     data: caseItem,
@@ -287,6 +293,31 @@ export default function CaseDetailScreen() {
     queryKey: ['client', caseItem?.clientId],
     queryFn: () => clientsService.getClientById(caseItem!.clientId!),
     enabled: Boolean(caseItem?.clientId),
+  });
+
+  const { data: diaryEntries = [] } = useQuery({
+    queryKey: ['case-diary', caseId],
+    queryFn: () => caseDiaryService.getDiaryEntries(caseId || ''),
+    enabled: Boolean(caseId),
+  });
+
+  const addDiaryMutation = useMutation({
+    mutationFn: () =>
+      caseDiaryService.addDiaryEntry(caseId || '', {
+        date: new Date().toISOString().slice(0, 10),
+        stage: diaryStage,
+        purpose: diaryStage,
+        business: diaryBusiness,
+        judge: caseItem?.judge,
+        adjourned: diaryAdjourned,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['case-diary', caseId] });
+      setDiaryBusiness('');
+      setDiaryAdjourned(false);
+      setDiaryModalVisible(false);
+    },
+    onError: (err: Error) => Alert.alert('Diary Error', err.message),
   });
 
   const handleRefresh = useCallback(() => {
@@ -1364,6 +1395,49 @@ export default function CaseDetailScreen() {
                   </View>
                 </View>
               </View>
+
+              {/* 6. Chronological Case Diary */}
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionTitleWithIcon}>
+                  <History size={12} color={colors.primaryDark} />
+                  <Text style={styles.sectionLabel}>CASE DIARY & HISTORY</Text>
+                </View>
+                <TouchableOpacity onPress={() => setDiaryModalVisible(true)}>
+                  <Text style={styles.sectionActionText}>+ Log Proceeding</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.surfaceCard}>
+                {diaryEntries.length === 0 ? (
+                  <Text style={styles.notesPlaceholder}>
+                    No hearing outcomes logged yet. Tap "+ Log Proceeding" to
+                    record court business or adjournments.
+                  </Text>
+                ) : (
+                  diaryEntries.map((entry, idx) => (
+                    <View
+                      key={entry.id}
+                      style={[
+                        styles.detailRow,
+                        idx < diaryEntries.length - 1 && {
+                          borderBottomWidth: 1,
+                          borderBottomColor: colors.divider,
+                        },
+                      ]}
+                    >
+                      <View style={styles.detailContent}>
+                        <Text style={styles.detailLabel}>
+                          {entry.date} · {entry.stage}
+                          {entry.adjourned ? ' · ADJOURNED' : ''}
+                        </Text>
+                        <Text style={styles.detailValue}>
+                          {entry.business || entry.purpose}
+                        </Text>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
             </View>
           ) : (
             /* Documents Vault Tab */
@@ -2091,6 +2165,88 @@ export default function CaseDetailScreen() {
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal
+        visible={diaryModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDiaryModalVisible(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <TouchableOpacity
+            style={styles.modalBackdrop}
+            activeOpacity={1}
+            onPress={() => setDiaryModalVisible(false)}
+          />
+          <View
+            style={[
+              styles.sheetCard,
+              { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+            ]}
+          >
+            <View style={styles.sheetHandle} />
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Log Case Proceeding</Text>
+              <TouchableOpacity
+                onPress={() => setDiaryModalVisible(false)}
+                style={styles.modalCloseCircle}
+              >
+                <X size={18} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={[styles.notesInput, { marginBottom: spacing.sm }]}
+              placeholder="Stage (e.g. Arguments, Cross-Examination)"
+              placeholderTextColor={colors.textTertiary}
+              value={diaryStage}
+              onChangeText={setDiaryStage}
+            />
+            <TextInput
+              style={[styles.notesInput, { minHeight: 84, marginBottom: spacing.sm }]}
+              placeholder="Court business / order summary..."
+              placeholderTextColor={colors.textTertiary}
+              multiline
+              value={diaryBusiness}
+              onChangeText={setDiaryBusiness}
+              textAlignVertical="top"
+            />
+            <TouchableOpacity
+              style={[
+                styles.urgentToggleRow,
+                diaryAdjourned && styles.urgentToggleRowActive,
+              ]}
+              onPress={() => setDiaryAdjourned((p) => !p)}
+            >
+              <View
+                style={[styles.checkbox, diaryAdjourned && styles.checkboxActive]}
+              >
+                {diaryAdjourned && <Check size={14} color="#FFFFFF" />}
+              </View>
+              <Text style={styles.checkboxLabel}>Matter Adjourned</Text>
+            </TouchableOpacity>
+            <View style={styles.modalActionButtons}>
+              <Button
+                title="Cancel"
+                variant="outline"
+                onPress={() => setDiaryModalVisible(false)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title={addDiaryMutation.isPending ? 'Saving...' : 'Save Entry'}
+                isLoading={addDiaryMutation.isPending}
+                onPress={() => {
+                  if (!diaryBusiness.trim()) {
+                    Alert.alert('Required', 'Please enter proceeding summary.');
+                    return;
+                  }
+                  addDiaryMutation.mutate();
+                }}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </View>
       </Modal>
 
       <ClientSelector

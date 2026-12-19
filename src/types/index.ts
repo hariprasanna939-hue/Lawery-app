@@ -69,6 +69,122 @@ export interface CaseRecord {
   clientId?: string;
   clientName?: string;
   clientPhone?: string;
+  cnrNumber?: string;
+  courtHall?: string;
+  advocateName?: string;
+  source?: 'manual' | 'ecourts' | 'bulk_import';
+  lastSyncedAt?: string;
+}
+
+export interface CaseDiaryEntry {
+  id: string;
+  caseId: string;
+  userId?: string;
+  date: string;
+  stage: string;
+  purpose: string;
+  business: string;
+  judge?: string;
+  nextHearingDate?: string;
+  adjourned?: boolean;
+  notes?: string;
+  source?: 'manual' | 'ecourts';
+  createdAt: string;
+}
+
+export type FeeStatus = 'paid' | 'partial' | 'pending' | 'overdue';
+
+export interface FeeRecord {
+  id: string;
+  userId?: string;
+  caseId?: string;
+  caseNumber?: string;
+  clientId?: string;
+  clientName: string;
+  title: string;
+  totalAmount: number;
+  paidAmount: number;
+  status: FeeStatus;
+  dueDate: string;
+  paidDate?: string;
+  receiptNumber?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export type DraftCategory =
+  | 'Interlocutory Application'
+  | 'Affidavit'
+  | 'Notice'
+  | 'Petition'
+  | 'Written Statement'
+  | 'Application'
+  | 'Other';
+
+export interface LegalDraftRecord {
+  id: string;
+  userId?: string;
+  caseId?: string;
+  caseNumber?: string;
+  title: string;
+  category: DraftCategory;
+  content: string;
+  status: 'draft' | 'reviewed' | 'finalized';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WhatsAppMessageLog {
+  id: string;
+  direction: 'outgoing' | 'incoming';
+  recipientPhone?: string;
+  senderPhone?: string;
+  clientId?: string;
+  clientName?: string;
+  caseId?: string;
+  caseNumber?: string;
+  templateName?: string;
+  body: string;
+  status: 'accepted' | 'sent' | 'delivered' | 'read' | 'failed' | 'received';
+  errorMessage?: string;
+  timestamp: string;
+}
+
+export interface ECourtsLookupResult {
+  status: 'found' | 'pending_integration' | 'not_found' | 'error';
+  source: string;
+  lastSyncedAt: string;
+  message: string;
+  data?: {
+    cnrNumber?: string;
+    caseNumber?: string;
+    title?: string;
+    court?: string;
+    judge?: string;
+    stage?: string;
+    nextHearingDate?: string;
+    parties?: {
+      petitioner: string;
+      respondent: string;
+    };
+    orders?: { date: string; title: string; url?: string }[];
+  };
+}
+
+export interface BulkImportRow {
+  rowNumber: number;
+  number: string;
+  title: string;
+  type: string;
+  court: string;
+  judge: string;
+  hearing: string;
+  cnrNumber?: string;
+  petitioner?: string;
+  respondent?: string;
+  priority?: 'Regular' | 'High' | 'Urgent';
+  errors: string[];
+  isDuplicate: boolean;
 }
 
 export interface ClientRecord {

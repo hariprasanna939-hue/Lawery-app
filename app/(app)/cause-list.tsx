@@ -9,7 +9,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw, Search, CheckCircle2, Clock } from 'lucide-react-native';
+import { RefreshCw, Search, CheckCircle2, Clock, Share2 } from 'lucide-react-native';
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { AppHeader } from '@/components/layout/AppHeader';
 import { Input } from '@/components/ui/Input';
@@ -19,6 +19,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { causeListService } from '@/services/causelist.service';
+import { reportsService } from '@/services/reports.service';
 import { CauseListingRecord } from '@/types';
 import { colors, spacing, typography, radii, shadows } from '@/theme';
 
@@ -65,13 +66,43 @@ export default function CauseListScreen() {
         subtitle="Automated daily listing matches for your portfolio"
         showBack
         rightAction={
-          <Button
-            title="Sync Now"
-            size="sm"
-            isLoading={syncMutation.isPending}
-            leftIcon={<RefreshCw size={14} color={colors.primaryForeground} />}
-            onPress={() => syncMutation.mutate()}
-          />
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <Button
+              title="Diary"
+              size="sm"
+              variant="outline"
+              leftIcon={<Share2 size={13} color={colors.primaryDark} />}
+              onPress={async () => {
+                try {
+                  const html = reportsService.buildHtmlDocument(
+                    'Daily Cause List & Court Diary',
+                    `${listings.length} court listings`,
+                    listings.map((l) => [
+                      l.item || '—',
+                      l.caseNumber,
+                      `${l.court} ${l.courtHall || ''}`.trim(),
+                      l.bench || '—',
+                      l.status,
+                    ]),
+                    ['Item', 'Case No', 'Court / Hall', 'Bench', 'Status']
+                  );
+                  await reportsService.shareHtmlReport('court_diary.html', html);
+                } catch (err) {
+                  Alert.alert(
+                    'Share Failed',
+                    err instanceof Error ? err.message : 'Unable to export.'
+                  );
+                }
+              }}
+            />
+            <Button
+              title="Sync"
+              size="sm"
+              isLoading={syncMutation.isPending}
+              leftIcon={<RefreshCw size={13} color={colors.primaryForeground} />}
+              onPress={() => syncMutation.mutate()}
+            />
+          </View>
         }
       />
 

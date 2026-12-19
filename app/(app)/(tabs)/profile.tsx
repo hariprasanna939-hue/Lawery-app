@@ -14,14 +14,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlarmClock,
+  BarChart3,
   Bell,
   Building2,
   ChevronRight,
+  FileText,
+  IndianRupee,
   LogOut,
   Mail,
+  MessageSquare,
   Pencil,
   Settings,
   ShieldCheck,
+  UploadCloud,
   type LucideIcon,
 } from 'lucide-react-native';
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
@@ -49,6 +54,62 @@ type SettingsGroup = {
 };
 
 const SETTINGS_GROUPS: SettingsGroup[] = [
+  {
+    id: 'practice',
+    label: 'PRACTICE MODULES',
+    items: [
+      {
+        id: 'fees',
+        title: 'Fee Ledger & Receipts',
+        subtitle: 'Paid, pending, overdue invoices & receipts',
+        Icon: IndianRupee,
+        iconBg: '#ECFDF5',
+        iconBorder: '#A7F3D0',
+        iconColor: '#047857',
+        route: '/(app)/fees',
+      },
+      {
+        id: 'reports',
+        title: 'Practice Reports & Diary PDF',
+        subtitle: 'Court diary, active/critical cases & fee exports',
+        Icon: BarChart3,
+        iconBg: colors.lavenderSoft,
+        iconBorder: 'rgba(67, 41, 102, 0.16)',
+        iconColor: colors.primaryDark,
+        route: '/(app)/reports',
+      },
+      {
+        id: 'communication',
+        title: 'WhatsApp Hub',
+        subtitle: 'Client messaging, templates & delivery status',
+        Icon: MessageSquare,
+        iconBg: '#ECFDF5',
+        iconBorder: '#A7F3D0',
+        iconColor: '#059669',
+        route: '/(app)/communication',
+      },
+      {
+        id: 'drafts',
+        title: 'Legal Drafts & Templates',
+        subtitle: 'Editable IAs, affidavits, notices & petitions',
+        Icon: FileText,
+        iconBg: '#FFFBEB',
+        iconBorder: '#FDE68A',
+        iconColor: '#B45309',
+        route: '/(app)/drafts',
+      },
+      {
+        id: 'import-cases',
+        title: 'eCourts & Bulk Import',
+        subtitle: 'CNR lookup & CSV/JSON batch case import',
+        Icon: UploadCloud,
+        iconBg: '#EFF6FF',
+        iconBorder: '#BFDBFE',
+        iconColor: '#1D4ED8',
+        route: '/(app)/import-cases',
+      },
+    ],
+  },
   {
     id: 'alerts',
     label: 'ALERTS & DOCKET',

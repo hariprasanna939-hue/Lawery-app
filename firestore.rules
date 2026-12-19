@@ -130,6 +130,75 @@ rules_version = '2';
 //   - photoURL: string (optional) - Profile photo URL
 //   - updatedAt: timestamp / string (optional)
 //
+// Collection: fees (and fee_invoices)
+// Document ID: feeId
+// Fields:
+//   - id: string (optional) - Fee record ID
+//   - userId / createdBy: string (required, immutable) - Multi-tenant isolation key (Auth UID)
+//   - caseId: string (optional) - Associated case ID
+//   - caseNumber: string (optional) - Associated case number
+//   - clientId: string (optional) - Associated client ID
+//   - clientName: string (required) - Client display name
+//   - title: string (required) - Fee / invoice description
+//   - totalAmount: number (required) - Total fee amount (>= 0)
+//   - paidAmount: number (required) - Paid amount (>= 0)
+//   - status: string (required) - 'paid' | 'partial' | 'pending' | 'overdue'
+//   - dueDate: string / timestamp (required) - Payment due date
+//   - paidDate: string / timestamp (optional) - Payment completion date
+//   - receiptNumber: string (optional) - Receipt reference
+//   - notes: string (optional) - Additional fee notes
+//   - createdAt: string / timestamp (optional, immutable)
+//   - updatedAt: string / timestamp (optional)
+//
+// Collection: legal_drafts
+// Document ID: draftId
+// Fields:
+//   - id: string (optional) - Draft ID
+//   - userId / createdBy: string (required, immutable) - Multi-tenant isolation key (Auth UID)
+//   - caseId: string (optional) - Associated case ID
+//   - caseNumber: string (optional) - Associated case number
+//   - title: string (required) - Draft title
+//   - category: string (required) - 'Interlocutory Application' | 'Affidavit' | 'Notice' | 'Petition' | 'Written Statement' | 'Application' | 'Other'
+//   - content: string (required) - Draft body text
+//   - status: string (required) - 'draft' | 'reviewed' | 'finalized'
+//   - createdAt: string / timestamp (optional, immutable)
+//   - updatedAt: string / timestamp (optional)
+//
+// Collection: whatsappMessages
+// Document ID: messageId (Meta WAMID)
+// Fields:
+//   - messageId: string (required) - Meta WhatsApp message ID
+//   - userId / lawyerId / lawyerUid: string (optional) - Owner advocate Auth UID
+//   - recipientPhone: string (required) - Recipient phone digits
+//   - status: string (required) - 'accepted' | 'sent' | 'delivered' | 'read' | 'failed'
+//   - createdAt / updatedAt: timestamp (optional)
+//
+// Collection: whatsappInbox
+// Document ID: messageId (Meta WAMID)
+// Fields:
+//   - messageId: string (required) - Meta WhatsApp message ID
+//   - lawyerId / userId / lawyerUid: string (optional) - Matched advocate Auth UID
+//   - clientId: string (optional) - Matched client document ID
+//   - from / senderPhone / text / type: string
+//   - createdAt: timestamp (optional)
+//
+// Collection: whatsappConversations
+// Document ID: conversationId ({lawyerId}_{senderDigits})
+// Fields:
+//   - conversationId: string (required)
+//   - lawyerId / userId / lawyerUid: string (optional) - Matched advocate Auth UID
+//   - clientId: string (optional)
+//   - clientPhone / clientName / lastMessage: string
+//   - unreadCount: number
+//   - lastMessageTime / updatedAt: timestamp (optional)
+//
+// Collection: whatsappMessageStatus
+// Document ID: {messageId}_{status}
+// Fields:
+//   - messageId / status / recipientId / timestamp / isoTimestamp: string
+//   - userId / lawyerId / lawyerUid: string (optional) - Owner advocate Auth UID
+//   - createdAt: timestamp (optional)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -155,6 +224,108 @@ service cloud.firestore {
              (('uploadedByUserId' in data) && data.uploadedByUserId == request.auth.uid) ||
              (('uploadedBy' in data) && data.uploadedBy == request.auth.uid) ||
              (('createdBy' in data) && data.createdBy == request.auth.uid);
+    }
+
+    // Check multi-tenant ownership via userId or createdBy
+    function isTenantOwner(data) {
+      return (('userId' in data) && data.userId == request.auth.uid) ||
+             (('createdBy' in data) && data.createdBy == request.auth.uid);
+    }
+
+    // Ensure ownership fields on create belong exclusively to the authenticated user
+    function isTenantOwnershipValidOnCreate() {
+      return isTenantOwner(request.resource.data) &&
+             (!('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid) &&
+             (!('createdBy' in request.resource.data) || request.resource.data.createdBy == request.auth.uid);
+    }
+
+    // Ensure userId and createdBy cannot be reassigned on update
+    function isTenantOwnershipPreserved() {
+      return isTenantOwner(request.resource.data) &&
+             (!('userId' in request.resource.data) ||
+               ('userId' in resource.data ? request.resource.data.userId == resource.data.userId : request.resource.data.userId == request.auth.uid)) &&
+             (!('createdBy' in request.resource.data) ||
+               ('createdBy' in resource.data ? request.resource.data.createdBy == resource.data.createdBy : request.resource.data.createdBy == request.auth.uid)) &&
+             (!('userId' in resource.data) || ('userId' in request.resource.data)) &&
+             (!('createdBy' in resource.data) || ('createdBy' in request.resource.data));
+    }
+
+    // Check WhatsApp record ownership (webhook.ts uses lawyerId; also supports userId and lawyerUid)
+    function isWhatsAppOwner(data) {
+      return (('userId' in data) && data.userId == request.auth.uid) ||
+             (('lawyerId' in data) && data.lawyerId == request.auth.uid) ||
+             (('lawyerUid' in data) && data.lawyerUid == request.auth.uid);
+    }
+
+    // Validate optional string field with length bounds
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string && data[field].size() >= minLen && data[field].size() <= maxLen);
+    }
+
+    // Validate optional date/timestamp field (ISO/date string or Firestore timestamp)
+    function isValidOptionalDateOrTimestamp(data, field) {
+      return !(field in data) ||
+             data[field] is timestamp ||
+             (data[field] is string && data[field].size() >= 1 && data[field].size() <= 50);
+    }
+
+    // Ensure createdAt is immutable once set
+    function isCreatedAtPreserved() {
+      return !('createdAt' in resource.data) ||
+             (('createdAt' in request.resource.data) && request.resource.data.createdAt == resource.data.createdAt);
+    }
+
+    // Domain validator for fees and fee_invoices
+    function isValidFee(data) {
+      return data.keys().hasAll(['clientName', 'title', 'totalAmount', 'paidAmount', 'status', 'dueDate']) &&
+             data.keys().hasOnly([
+               'id', 'userId', 'createdBy', 'caseId', 'caseNumber', 'clientId',
+               'clientName', 'title', 'totalAmount', 'paidAmount', 'status',
+               'dueDate', 'paidDate', 'receiptNumber', 'notes', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidOptionalString(data, 'userId', 1, 128) &&
+             isValidOptionalString(data, 'createdBy', 1, 128) &&
+             isValidOptionalString(data, 'caseId', 1, 128) &&
+             isValidOptionalString(data, 'caseNumber', 0, 100) &&
+             isValidOptionalString(data, 'clientId', 1, 128) &&
+             data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 200 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             (data.totalAmount is int || data.totalAmount is float) &&
+             data.totalAmount >= 0 && data.totalAmount <= 1000000000 &&
+             (data.paidAmount is int || data.paidAmount is float) &&
+             data.paidAmount >= 0 && data.paidAmount <= 1000000000 &&
+             data.status in ['paid', 'partial', 'pending', 'overdue'] &&
+             (data.dueDate is timestamp || (data.dueDate is string && data.dueDate.size() >= 1 && data.dueDate.size() <= 50)) &&
+             isValidOptionalDateOrTimestamp(data, 'paidDate') &&
+             isValidOptionalString(data, 'receiptNumber', 0, 100) &&
+             isValidOptionalString(data, 'notes', 0, 5000) &&
+             isValidOptionalDateOrTimestamp(data, 'createdAt') &&
+             isValidOptionalDateOrTimestamp(data, 'updatedAt');
+    }
+
+    // Domain validator for legal_drafts
+    function isValidLegalDraft(data) {
+      return data.keys().hasAll(['title', 'category', 'content', 'status']) &&
+             data.keys().hasOnly([
+               'id', 'userId', 'createdBy', 'caseId', 'caseNumber',
+               'title', 'category', 'content', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             isValidOptionalString(data, 'userId', 1, 128) &&
+             isValidOptionalString(data, 'createdBy', 1, 128) &&
+             isValidOptionalString(data, 'caseId', 1, 128) &&
+             isValidOptionalString(data, 'caseNumber', 0, 100) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+             data.category in [
+               'Interlocutory Application', 'Affidavit', 'Notice',
+               'Petition', 'Written Statement', 'Application', 'Other'
+             ] &&
+             data.content is string && data.content.size() <= 500000 &&
+             data.status in ['draft', 'reviewed', 'finalized'] &&
+             isValidOptionalDateOrTimestamp(data, 'createdAt') &&
+             isValidOptionalDateOrTimestamp(data, 'updatedAt');
     }
 
     // ===============================================================
@@ -363,7 +534,72 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 11. Default fallback: Deny all unlisted paths
+    // 11. Fees & Fee Invoices: Strict multi-tenant isolation with schema validation
+    match /fees/{feeId} {
+      allow read, delete: if isAuthenticated() && isTenantOwner(resource.data);
+      allow create: if isAuthenticated() &&
+        isTenantOwnershipValidOnCreate() &&
+        isValidFee(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isTenantOwner(resource.data) &&
+        isTenantOwnershipPreserved() &&
+        isCreatedAtPreserved() &&
+        isValidFee(request.resource.data);
+    }
+
+    match /fee_invoices/{feeId} {
+      allow read, delete: if isAuthenticated() && isTenantOwner(resource.data);
+      allow create: if isAuthenticated() &&
+        isTenantOwnershipValidOnCreate() &&
+        isValidFee(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isTenantOwner(resource.data) &&
+        isTenantOwnershipPreserved() &&
+        isCreatedAtPreserved() &&
+        isValidFee(request.resource.data);
+    }
+
+    // 12. Legal Drafts: Strict multi-tenant isolation with schema validation
+    match /legal_drafts/{draftId} {
+      allow read, delete: if isAuthenticated() && isTenantOwner(resource.data);
+      allow create: if isAuthenticated() &&
+        isTenantOwnershipValidOnCreate() &&
+        isValidLegalDraft(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isTenantOwner(resource.data) &&
+        isTenantOwnershipPreserved() &&
+        isCreatedAtPreserved() &&
+        isValidLegalDraft(request.resource.data);
+    }
+
+    // 13. WhatsApp Collections: Owner-scoped reads; server-only writes to preserve webhook integrity
+    match /whatsappMessages/{messageId} {
+      allow read: if isAuthenticated() && isWhatsAppOwner(resource.data);
+      allow write: if false;
+    }
+
+    match /whatsappInbox/{messageId} {
+      allow read: if isAuthenticated() && isWhatsAppOwner(resource.data);
+      allow write: if false;
+    }
+
+    match /whatsappConversations/{conversationId} {
+      allow read: if isAuthenticated() && isWhatsAppOwner(resource.data);
+      allow create, delete: if false;
+      allow update: if isAuthenticated() &&
+        isWhatsAppOwner(resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['unreadCount', 'updatedAt']) &&
+        request.resource.data.unreadCount is int &&
+        request.resource.data.unreadCount == 0 &&
+        isValidOptionalDateOrTimestamp(request.resource.data, 'updatedAt');
+    }
+
+    match /whatsappMessageStatus/{statusId} {
+      allow read: if isAuthenticated() && isWhatsAppOwner(resource.data);
+      allow write: if false;
+    }
+
+    // 14. Default fallback: Deny all unlisted paths
     match /{document=**} {
       allow read, write: if false;
     }
