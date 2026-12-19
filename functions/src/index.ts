@@ -15,6 +15,23 @@ if (!admin.apps.length) {
   admin.initializeApp();
 }
 
+async function verifyFirebaseCaller(
+  req: { headers?: { authorization?: string } }
+): Promise<{ uid: string } | null> {
+  const authHeader = req.headers?.authorization || "";
+  if (!authHeader.startsWith("Bearer ")) {
+    return null;
+  }
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) return null;
+  try {
+    const decoded = await admin.auth().verifyIdToken(idToken);
+    return { uid: decoded.uid };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Meta WhatsApp Cloud API Webhook endpoint (GET for verification, POST for events)
  */
@@ -53,13 +70,19 @@ export const sendWhatsAppNotification = onRequest(
     }
 
     try {
+      const caller = await verifyFirebaseCaller(req);
+      if (!caller) {
+        res.status(401).json({ error: "Unauthorized: Valid Firebase ID token required" });
+        return;
+      }
+
       const options = req.body as SendWhatsAppMessageOptions;
       if (!options || !options.to || !options.type) {
         res.status(400).json({ error: "Missing required fields: to, type" });
         return;
       }
 
-      const result = await sendWhatsAppMessage(options);
+      const result = await sendWhatsAppMessage(options, caller.uid);
       if (result.success) {
         res.status(200).json(result);
       } else {
@@ -87,6 +110,12 @@ export const getWhatsAppDeliveryStatus = onRequest(
     }
 
     try {
+      const caller = await verifyFirebaseCaller(req);
+      if (!caller) {
+        res.status(401).json({ error: "Unauthorized: Valid Firebase ID token required" });
+        return;
+      }
+
       const db = admin.firestore();
       const docSnap = await db.collection("whatsappMessages").doc(rawId.trim()).get();
 
@@ -101,6 +130,10 @@ export const getWhatsAppDeliveryStatus = onRequest(
       }
 
       const data = docSnap.data();
+      if (data?.userId && data.userId !== caller.uid) {
+        res.status(403).json({ error: "Forbidden: You do not own this message record" });
+        return;
+      }
       res.status(200).json({
         found: true,
         messageId: rawId.trim(),

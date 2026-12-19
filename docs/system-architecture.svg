@@ -1,0 +1,238 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 980" width="1400" height="980" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="headerGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#17151C"/>
+      <stop offset="55%" stop-color="#292531"/>
+      <stop offset="100%" stop-color="#45404F"/>
+    </linearGradient>
+    <linearGradient id="cardDarkGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#292531"/>
+      <stop offset="100%" stop-color="#17151C"/>
+    </linearGradient>
+    <filter id="shadow" x="-3%" y="-3%" width="106%" height="108%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#17151C" flood-opacity="0.08"/>
+    </filter>
+    <marker id="arrowDark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#45404F"/>
+    </marker>
+    <marker id="arrowMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#716879"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1400" height="980" fill="#F7F5FA"/>
+
+  <!-- Top Header Banner -->
+  <rect x="24" y="20" width="1352" height="84" rx="18" fill="url(#headerGrad)" filter="url(#shadow)"/>
+  <text x="52" y="56" font-size="24" font-weight="700" fill="#FFFFFF" letter-spacing="-0.4">AdvocateCaseHub — Full System Architecture</text>
+  <text x="52" y="82" font-size="13" font-weight="500" fill="#E2DDE7">Expo SDK 58 (React Native 0.88 / Expo Router)  •  Firebase Project: advocatecase-614f9  •  Cloud Functions v2  •  Meta WhatsApp Cloud API v26.0</text>
+  <rect x="1186" y="40" width="166" height="36" rx="18" fill="#45404F" stroke="#716879" stroke-width="1"/>
+  <text x="1269" y="63" font-size="12" font-weight="700" fill="#E2DDE7" text-anchor="middle">MULTI-TENANT UID</text>
+
+  <!-- ==================== LAYER 1: PRESENTATION & ROUTING ==================== -->
+  <rect x="24" y="124" width="1352" height="190" rx="18" fill="#FFFFFF" stroke="#E2DDE7" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="42" y="138" width="230" height="24" rx="12" fill="#292531"/>
+  <text x="157" y="154" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle" letter-spacing="0.8">1. CLIENT UI &amp; EXPO ROUTER</text>
+
+  <!-- Primary Bottom Tabs -->
+  <rect x="42" y="174" width="520" height="122" rx="14" fill="#F7F5FA" stroke="#E2DDE7" stroke-width="1.2"/>
+  <text x="58" y="196" font-size="12" font-weight="700" fill="#292531">Primary Bottom Navigation Tabs  (app/(app)/(tabs)/)</text>
+
+  <rect x="58" y="208" width="90" height="72" rx="10" fill="#292531"/>
+  <text x="103" y="238" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">Home</text>
+  <text x="103" y="256" font-size="10" fill="#E2DDE7" text-anchor="middle">index.tsx</text>
+
+  <rect x="156" y="208" width="90" height="72" rx="10" fill="#292531"/>
+  <text x="201" y="238" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">Cases</text>
+  <text x="201" y="256" font-size="10" fill="#E2DDE7" text-anchor="middle">cases.tsx</text>
+
+  <rect x="254" y="208" width="90" height="72" rx="10" fill="#292531"/>
+  <text x="299" y="238" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">Clients</text>
+  <text x="299" y="256" font-size="10" fill="#E2DDE7" text-anchor="middle">clients.tsx</text>
+
+  <rect x="352" y="208" width="90" height="72" rx="10" fill="#292531"/>
+  <text x="397" y="238" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">Calendar</text>
+  <text x="397" y="256" font-size="10" fill="#E2DDE7" text-anchor="middle">calendar.tsx</text>
+
+  <rect x="450" y="208" width="96" height="72" rx="10" fill="#292531"/>
+  <text x="498" y="238" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">Profile</text>
+  <text x="498" y="256" font-size="10" fill="#E2DDE7" text-anchor="middle">profile.tsx</text>
+
+  <!-- Practice & Workflow Screens -->
+  <rect x="578" y="174" width="780" height="122" rx="14" fill="#F7F5FA" stroke="#E2DDE7" stroke-width="1.2"/>
+  <text x="594" y="196" font-size="12" font-weight="700" fill="#292531">Detail, Practice &amp; Auth Screens  (app/(app)/ &amp; app/(auth)/)</text>
+
+  <rect x="594" y="208" width="142" height="34" rx="8" fill="#FFFFFF" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="665" y="229" font-size="11" font-weight="600" fill="#17151C" text-anchor="middle">Case Dossier + Diary</text>
+
+  <rect x="746" y="208" width="142" height="34" rx="8" fill="#FFFFFF" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="817" y="229" font-size="11" font-weight="600" fill="#17151C" text-anchor="middle">Cause List &amp; Diary</text>
+
+  <rect x="898" y="208" width="142" height="34" rx="8" fill="#FFFFFF" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="969" y="229" font-size="11" font-weight="600" fill="#17151C" text-anchor="middle">Fee Ledger (fees.tsx)</text>
+
+  <rect x="1050" y="208" width="142" height="34" rx="8" fill="#FFFFFF" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="1121" y="229" font-size="11" font-weight="600" fill="#17151C" text-anchor="middle">Reports &amp; Exports</text>
+
+  <rect x="1202" y="208" width="140" height="34" rx="8" fill="#FFFFFF" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="1272" y="229" font-size="11" font-weight="600" fill="#17151C" text-anchor="middle">Legal Drafts</text>
+
+  <rect x="594" y="250" width="142" height="34" rx="8" fill="#FFFFFF" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="665" y="271" font-size="11" font-weight="600" fill="#17151C" text-anchor="middle">WhatsApp Hub</text>
+
+  <rect x="746" y="250" width="142" height="34" rx="8" fill="#FFFFFF" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="817" y="271" font-size="11" font-weight="600" fill="#17151C" text-anchor="middle">eCourts &amp; Bulk Import</text>
+
+  <rect x="898" y="250" width="142" height="34" rx="8" fill="#FFFFFF" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="969" y="271" font-size="11" font-weight="600" fill="#17151C" text-anchor="middle">Documents Vault</text>
+
+  <rect x="1050" y="250" width="142" height="34" rx="8" fill="#FFFFFF" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="1121" y="271" font-size="11" font-weight="600" fill="#17151C" text-anchor="middle">Reminder Settings</text>
+
+  <rect x="1202" y="250" width="140" height="34" rx="8" fill="#FFFFFF" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="1272" y="271" font-size="11" font-weight="600" fill="#17151C" text-anchor="middle">Auth / Login</text>
+
+  <!-- Connector Arrows L1 -> L2 -->
+  <line x1="300" y1="314" x2="300" y2="346" stroke="#45404F" stroke-width="2" marker-end="url(#arrowDark)"/>
+  <line x1="700" y1="314" x2="700" y2="346" stroke="#45404F" stroke-width="2" marker-end="url(#arrowDark)"/>
+  <line x1="1150" y1="314" x2="1150" y2="346" stroke="#45404F" stroke-width="2" marker-end="url(#arrowDark)"/>
+
+  <!-- ==================== LAYER 2: SERVICES, STATE & DEVICE ==================== -->
+  <rect x="24" y="350" width="930" height="206" rx="18" fill="#FFFFFF" stroke="#E2DDE7" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="42" y="364" width="270" height="24" rx="12" fill="#45404F"/>
+  <text x="177" y="380" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle" letter-spacing="0.8">2. APPLICATION SERVICES &amp; STATE</text>
+
+  <!-- State & Validation -->
+  <rect x="42" y="398" width="894" height="38" rx="10" fill="#E2DDE7"/>
+  <text x="58" y="422" font-size="12" font-weight="700" fill="#17151C">State &amp; Validation:</text>
+  <text x="190" y="422" font-size="12" fill="#292531">AuthContext  •  TanStack React Query (queryClient.ts)  •  Zod Schemas (schemas/index.ts)  •  Theme Tokens (src/theme/)</text>
+
+  <!-- Service Pills Grid -->
+  <rect x="42" y="446" width="170" height="44" rx="9" fill="#F7F5FA" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="127" y="466" font-size="11" font-weight="700" fill="#17151C" text-anchor="middle">cases.service.ts</text>
+  <text x="127" y="481" font-size="10" fill="#716879" text-anchor="middle">+ caseDiary.service.ts</text>
+
+  <rect x="223" y="446" width="170" height="44" rx="9" fill="#F7F5FA" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="308" y="466" font-size="11" font-weight="700" fill="#17151C" text-anchor="middle">clients.service.ts</text>
+  <text x="308" y="481" font-size="10" fill="#716879" text-anchor="middle">+ activities.service.ts</text>
+
+  <rect x="404" y="446" width="170" height="44" rx="9" fill="#F7F5FA" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="489" y="466" font-size="11" font-weight="700" fill="#17151C" text-anchor="middle">documents.service.ts</text>
+  <text x="489" y="481" font-size="10" fill="#716879" text-anchor="middle">+ drafts.service.ts</text>
+
+  <rect x="585" y="446" width="170" height="44" rx="9" fill="#F7F5FA" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="670" y="466" font-size="11" font-weight="700" fill="#17151C" text-anchor="middle">calendar.service.ts</text>
+  <text x="670" y="481" font-size="10" fill="#716879" text-anchor="middle">+ causelist.service.ts</text>
+
+  <rect x="766" y="446" width="170" height="44" rx="9" fill="#F7F5FA" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="851" y="466" font-size="11" font-weight="700" fill="#17151C" text-anchor="middle">fees.service.ts</text>
+  <text x="851" y="481" font-size="10" fill="#716879" text-anchor="middle">+ reports.service.ts</text>
+
+  <rect x="42" y="498" width="215" height="44" rx="9" fill="#F7F5FA" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="149" y="518" font-size="11" font-weight="700" fill="#17151C" text-anchor="middle">hearingReminders.service.ts</text>
+  <text x="149" y="533" font-size="10" fill="#716879" text-anchor="middle">1d / 2h / 30m local scheduler</text>
+
+  <rect x="268" y="498" width="215" height="44" rx="9" fill="#F7F5FA" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="375" y="518" font-size="11" font-weight="700" fill="#17151C" text-anchor="middle">whatsapp.service.ts</text>
+  <text x="375" y="533" font-size="10" fill="#716879" text-anchor="middle">+ communication.service.ts</text>
+
+  <rect x="494" y="498" width="215" height="44" rx="9" fill="#F7F5FA" stroke="#AAA2B3" stroke-width="1"/>
+  <text x="601" y="518" font-size="11" font-weight="700" fill="#17151C" text-anchor="middle">bulkImport.service.ts</text>
+  <text x="601" y="533" font-size="10" fill="#716879" text-anchor="middle">CSV/JSON validate + dedupe</text>
+
+  <rect x="720" y="498" width="216" height="44" rx="9" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1"/>
+  <text x="828" y="518" font-size="11" font-weight="700" fill="#92400E" text-anchor="middle">ecourts.service.ts</text>
+  <text x="828" y="533" font-size="10" fill="#B45309" text-anchor="middle">CNR Provider (Pending API)</text>
+
+  <!-- Device Native Box -->
+  <rect x="974" y="350" width="402" height="206" rx="18" fill="#FFFFFF" stroke="#E2DDE7" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="992" y="364" width="220" height="24" rx="12" fill="#716879"/>
+  <text x="1102" y="380" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle" letter-spacing="0.8">3. NATIVE DEVICE APIS</text>
+
+  <rect x="992" y="400" width="176" height="66" rx="10" fill="#F7F5FA" stroke="#E2DDE7"/>
+  <text x="1080" y="424" font-size="11.5" font-weight="700" fill="#17151C" text-anchor="middle">expo-notifications</text>
+  <text x="1080" y="442" font-size="10" fill="#716879" text-anchor="middle">Android Channels &amp;</text>
+  <text x="1080" y="455" font-size="10" fill="#716879" text-anchor="middle">iOS Local Alerts</text>
+
+  <rect x="1182" y="400" width="176" height="66" rx="10" fill="#F7F5FA" stroke="#E2DDE7"/>
+  <text x="1270" y="424" font-size="11.5" font-weight="700" fill="#17151C" text-anchor="middle">FileSystem &amp; Sharing</text>
+  <text x="1270" y="442" font-size="10" fill="#716879" text-anchor="middle">Document Picker, Cache</text>
+  <text x="1270" y="455" font-size="10" fill="#716879" text-anchor="middle">&amp; Report Export</text>
+
+  <rect x="992" y="476" width="176" height="66" rx="10" fill="#F7F5FA" stroke="#E2DDE7"/>
+  <text x="1080" y="500" font-size="11.5" font-weight="700" fill="#17151C" text-anchor="middle">SecureStore / Storage</text>
+  <text x="1080" y="518" font-size="10" fill="#716879" text-anchor="middle">Session Persistence &amp;</text>
+  <text x="1080" y="531" font-size="10" fill="#716879" text-anchor="middle">Offline Cache</text>
+
+  <rect x="1182" y="476" width="176" height="66" rx="10" fill="#F7F5FA" stroke="#E2DDE7"/>
+  <text x="1270" y="500" font-size="11.5" font-weight="700" fill="#17151C" text-anchor="middle">Native Pickers &amp; Links</text>
+  <text x="1270" y="518" font-size="10" fill="#716879" text-anchor="middle">Date/Time Wheel,</text>
+  <text x="1270" y="531" font-size="10" fill="#716879" text-anchor="middle">tel: / mailto: Intents</text>
+
+  <!-- Connector Arrows L2 -> L4 -->
+  <line x1="200" y1="556" x2="200" y2="594" stroke="#45404F" stroke-width="2" marker-end="url(#arrowDark)"/>
+  <line x1="560" y1="556" x2="560" y2="594" stroke="#45404F" stroke-width="2" marker-end="url(#arrowDark)"/>
+  <line x1="860" y1="556" x2="860" y2="594" stroke="#45404F" stroke-width="2" marker-end="url(#arrowDark)"/>
+
+  <!-- ==================== LAYER 4: FIREBASE BACKEND ==================== -->
+  <rect x="24" y="598" width="930" height="224" rx="18" fill="url(#cardDarkGrad)" filter="url(#shadow)"/>
+  <rect x="42" y="612" width="320" height="24" rx="12" fill="#45404F"/>
+  <text x="202" y="628" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle" letter-spacing="0.8">4. FIREBASE BACKEND (advocatecase-614f9)</text>
+
+  <!-- Firebase Auth -->
+  <rect x="42" y="648" width="180" height="156" rx="12" fill="#17151C" stroke="#45404F" stroke-width="1.2"/>
+  <text x="132" y="674" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">Firebase Auth</text>
+  <text x="132" y="698" font-size="10.5" fill="#E2DDE7" text-anchor="middle">Email / Password</text>
+  <text x="132" y="716" font-size="10.5" fill="#E2DDE7" text-anchor="middle">Auth UID (userId)</text>
+  <text x="132" y="742" font-size="10" fill="#AAA2B3" text-anchor="middle">Strict Tenant Isolation</text>
+  <text x="132" y="758" font-size="10" fill="#AAA2B3" text-anchor="middle">across all Rules</text>
+
+  <!-- Cloud Firestore -->
+  <rect x="236" y="648" width="440" height="156" rx="12" fill="#17151C" stroke="#45404F" stroke-width="1.2"/>
+  <text x="456" y="674" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">Cloud Firestore + Security Rules (firestore.rules)</text>
+  <text x="254" y="700" font-size="11" fill="#E2DDE7">• users  • lawyerProfiles  • cases (+ /diary subcollection)</text>
+  <text x="254" y="720" font-size="11" fill="#E2DDE7">• clients  • events / calendarEvents  • hearing_tasks</text>
+  <text x="254" y="740" font-size="11" fill="#E2DDE7">• documents  • cause_listings  • notifications  • caseActivities</text>
+  <text x="254" y="760" font-size="11" fill="#34D399">• fees / fee_invoices  • legal_drafts  (validated schemas)</text>
+  <text x="254" y="780" font-size="11" fill="#FBBF24">• whatsappMessages  • whatsappInbox  • whatsappConversations</text>
+
+  <!-- Firebase Storage + Cloud Functions -->
+  <rect x="690" y="648" width="246" height="72" rx="12" fill="#17151C" stroke="#45404F" stroke-width="1.2"/>
+  <text x="813" y="672" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">Firebase Storage</text>
+  <text x="813" y="692" font-size="10.5" fill="#E2DDE7" text-anchor="middle">storage.rules • Case-linked PDFs,</text>
+  <text x="813" y="708" font-size="10.5" fill="#AAA2B3" text-anchor="middle">DOCX, Images &amp; Evidence</text>
+
+  <rect x="690" y="732" width="246" height="72" rx="12" fill="#17151C" stroke="#45404F" stroke-width="1.2"/>
+  <text x="813" y="756" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">Cloud Functions v2 (Node 22)</text>
+  <text x="813" y="775" font-size="10.5" fill="#E2DDE7" text-anchor="middle">sendWhatsAppNotification</text>
+  <text x="813" y="791" font-size="10.5" fill="#AAA2B3" text-anchor="middle">whatsappWebhook • Secrets Isolated</text>
+
+  <!-- ==================== LAYER 5: EXTERNAL & BUILD ==================== -->
+  <rect x="974" y="598" width="402" height="224" rx="18" fill="#FFFFFF" stroke="#E2DDE7" stroke-width="1.5" filter="url(#shadow)"/>
+  <rect x="992" y="612" width="250" height="24" rx="12" fill="#292531"/>
+  <text x="1117" y="628" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle" letter-spacing="0.8">5. EXTERNAL APIS &amp; DELIVERY</text>
+
+  <rect x="992" y="648" width="366" height="52" rx="10" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="1008" y="670" font-size="12" font-weight="700" fill="#047857">Meta WhatsApp Cloud API (v26.0)</text>
+  <text x="1008" y="688" font-size="10.5" fill="#065F46">Templates, HMAC-verified Webhooks, Delivery Statuses</text>
+
+  <rect x="992" y="708" width="366" height="46" rx="10" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="1008" y="728" font-size="12" font-weight="700" fill="#B45309">eCourts Authorized API (Pending)</text>
+  <text x="1008" y="744" font-size="10.5" fill="#92400E">Clean Provider Interface • Zero Scraping</text>
+
+  <rect x="992" y="762" width="366" height="42" rx="10" fill="#F7F5FA" stroke="#E2DDE7"/>
+  <text x="1008" y="782" font-size="11.5" font-weight="700" fill="#292531">EAS Build &amp; GitHub CI/CD</text>
+  <text x="1008" y="797" font-size="10" fill="#716879">Android Preview APK  •  iOS IPA  •  GitHub main</text>
+
+  <!-- Connector Arrows L4 <-> L5 -->
+  <line x1="936" y1="768" x2="990" y2="676" stroke="#716879" stroke-width="2" marker-end="url(#arrowMuted)"/>
+  <line x1="954" y1="530" x2="990" y2="730" stroke="#716879" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#arrowMuted)"/>
+
+  <!-- ==================== FOOTER LEGEND ==================== -->
+  <rect x="24" y="840" width="1352" height="116" rx="16" fill="#FFFFFF" stroke="#E2DDE7" stroke-width="1.5"/>
+  <text x="44" y="866" font-size="13" font-weight="700" fill="#292531">Security &amp; Data Flow Guarantees</text>
+  <text x="44" y="890" font-size="11.5" fill="#45404F">1. Multi-Tenant Isolation: Every Firestore read/write enforces request.auth.uid ownership on cases, clients, documents, fees, legal_drafts, events, and tasks.</text>
+  <text x="44" y="910" font-size="11.5" fill="#45404F">2. Credential Isolation: Meta WhatsApp access tokens &amp; app secrets live strictly in Cloud Functions (.secret.local / Secret Manager) — never in Expo/RN client code.</text>
+  <text x="44" y="930" font-size="11.5" fill="#45404F">3. Data Integrity: Bulk imports validate &amp; deduplicate before saving; eCourts lookup never fabricates records; Legal Drafts require mandatory advocate review.</text>
+</svg>

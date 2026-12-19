@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { auth } from './firebase';
 
 const BASE_URL =
   process.env.EXPO_PUBLIC_WHATSAPP_ENDPOINT
@@ -67,10 +68,12 @@ export const whatsappService = {
     const endpoint = `${this.getBaseUrl()}/sendWhatsAppNotification`;
 
     try {
+      const idToken = await auth.currentUser?.getIdToken().catch(() => undefined);
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
         },
         body: JSON.stringify({
           to: cleanPhone,
@@ -129,10 +132,12 @@ export const whatsappService = {
     const endpoint = `${this.getBaseUrl()}/getWhatsAppDeliveryStatus?messageId=${encodeURIComponent(messageId.trim())}`;
 
     try {
+      const idToken = await auth.currentUser?.getIdToken().catch(() => undefined);
       const response = await fetch(endpoint, {
         method: 'GET',
         headers: {
           'Accept': 'application/json',
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
         },
       });
 

@@ -44,7 +44,8 @@ export function sanitizeRecipientPhone(rawPhone: string): string {
  * Final delivery status (sent, delivered, read, failed) is confirmed asynchronously via webhook.
  */
 export async function sendWhatsAppMessage(
-  options: SendWhatsAppMessageOptions
+  options: SendWhatsAppMessageOptions,
+  userId?: string
 ): Promise<WhatsAppSendResult> {
   const accessToken = resolveSecretValue(WHATSAPP_ACCESS_TOKEN, "WHATSAPP_ACCESS_TOKEN");
   const phoneNumberId = resolveSecretValue(WHATSAPP_PHONE_NUMBER_ID, "WHATSAPP_PHONE_NUMBER_ID");
@@ -147,6 +148,7 @@ export async function sendWhatsAppMessage(
         const isoNow = new Date().toISOString();
         await db.collection("whatsappMessages").doc(messageId).set({
           messageId,
+          userId: userId || null,
           recipientPhone: recipient,
           type: options.type,
           templateName: options.type === "template" ? options.template?.name : null,
