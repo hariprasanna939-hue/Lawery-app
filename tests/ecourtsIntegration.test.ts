@@ -74,11 +74,11 @@ describe('eCourtsIndia Partner API Integration', () => {
 
   test('searchCasesV2 sends documented plural query parameters to /api/partner/v2/search', async () => {
     const prevKey = process.env.ECI_API_KEY;
-    const prevFetch = global.fetch;
+    const prevFetch = globalThis.fetch;
     process.env.ECI_API_KEY = 'test_key_never_logged';
 
     let capturedUrl = '';
-    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
       capturedUrl = String(input);
       return {
         ok: true,
@@ -123,7 +123,7 @@ describe('eCourtsIndia Partner API Integration', () => {
       expect(res.results).toHaveLength(1);
       expect(res.requestId).toBe('req_v2_test');
     } finally {
-      global.fetch = prevFetch;
+      globalThis.fetch = prevFetch;
       if (prevKey === undefined) delete process.env.ECI_API_KEY;
       else process.env.ECI_API_KEY = prevKey;
     }
