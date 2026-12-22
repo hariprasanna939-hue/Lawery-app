@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -9,75 +9,120 @@ import {
   ScrollView,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
   AlertCircle,
   CheckCircle2,
   ChevronLeft,
-  FileSpreadsheet,
-  Search,
+  Download,
+  RefreshCw,
   UploadCloud,
+  XCircle,
 } from 'lucide-react-native';
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
-import { casesService } from '@/services/cases.service';
-import { ecourtsService } from '@/services/ecourts.service';
-import { bulkImportService } from '@/services/bulkImport.service';
-import { BulkImportRow, ECourtsLookupResult } from '@/types';
+import { caseImportService } from '@/features/caseImport/services/caseImportService';
+import {
+  BulkImportJob,
+  BulkImportJobRow,
+} from '@/features/caseImport/types/caseImport.types';
+import { reportsService } from '@/services/reports.service';
 import { colors, spacing, typography, radii, shadows } from '@/theme';
 
-const SAMPLE_CSV = `number,title,type,court,judge,hearing,cnr,petitioner,respondent,priority
-WP/2026/412,Rao vs State Revenue Dept,Writ Petition,High Court of Madras,Hon. Justice S. Kumar,2026-12-28,TNCH010045122026,M. Rao,State Revenue Dept,High
-OS/2026/119,Apex Builders vs Metro Corp,Civil Suit,City Civil Court,Hon. Judge R. Nair,2026-12-30,,Apex Builders,Metro Corp,Regular`;
+const SAMPLE_CNR_CSV = `cnr\nDLHC010001232024\nDLND020047882015`;
+const SAMPLE_CASE_CSV = `state,district,court,case_type,case_number,filing_year\nDL,New Delhi,DLHC01,WP_C,138,2024`;
 
-export default function ImportCasesScreen() {
+type RowFilter =
+  | 'all'
+  | 'valid'
+  | 'invalid'
+  | 'duplicate'
+  | 'already_exists'
+  | 'failed'
+  | 'ready';
+
+function parseCsvRows(raw: string, method: 'cnr' | 'case_number') {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return [];
+  const headers = lines[0].split(',').map((h) => h.trim().toLowerCase());
+
+  return lines.slice(1).map((line, idx) => {
+    const cols = line.split(',').map((c) => c.trim());
+    const rec: Record<string, string> = {};
+    headers.forEach((h, i) => {
+      rec[h] = cols[i] || '';
+    });
+    if (method === 'cnr') {
+      return {
+        rowNumber: idx + 1,
+        cnr: rec.cnr || rec.cnr_number || cols[0] || '',
+      };
+    }
+    return {
+      rowNumber: idx + 1,
+      state: rec.state || '',
+      district: rec.district || '',
+      court: rec.court || '',
+      caseType: rec.case_type || rec.casetype || '',
+      caseNumber: rec.case_number || rec.casenumber || '',
+      filingYear: rec.filing_year || rec.year || '',
+    };
+  });
+}
+
+export default function BulkImportCasesScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [mode, setMode] = useState<'ecourts' | 'bulk'>('ecourts');
-  const [cnrInput, setCnrInput] = useState('');
-  const [lookupResult, setLookupResult] = useState<ECourtsLookupResult | null>(null);
-  const [lookupLoading, setLookupLoading] = useState(false);
+  const [method, setMethod] = useState<'cnr' | 'case_number'>('cnr');
+  const [fileName, setFileName] = useState('manual_batch.csv');
+  const [rawCsv, setRawCsv] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [job, setJob] = useState<BulkImportJob | null>(null);
+  const [filter, setFilter] = useState<RowFilter>('all');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [processing, setProcessing] = useState(false);
 
-  // Bulk import state
-  const [rawText, setRawText] = useState('');
-  const [previewRows, setPreviewRows] = useState<BulkImportRow[]>([]);
-  const [importing, setImporting] = useState(false);
-  const [importSummary, setImportSummary] = useState<{
-    imported: number;
-    skipped: number;
-  } | null>(null);
-
-  const { data: existingCases = [] } = useQuery({
-    queryKey: ['cases'],
-    queryFn: () => casesService.getCases(),
-  });
-
-  const handleCnrLookup = async () => {
-    setLookupLoading(true);
-    try {
-      const res = await ecourtsService.lookupByCnr(cnrInput);
-      setLookupResult(res);
-    } finally {
-      setLookupLoading(false);
-    }
-  };
+  // Poll durable job status while processing
+  useEffect(() => {
+    if (!job || job.status !== 'processing') return;
+    const timer = setInterval(async () => {
+      try {
+        const updated = await caseImportService.getBulkImportJob(job.jobId);
+        setJob(updated);
+        if (updated.status !== 'processing') {
+          setProcessing(false);
+          queryClient.invalidateQueries({ queryKey: ['cases'] });
+          queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
+        }
+      } catch {
+        // Keep polling transiently
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [job, queryClient]);
 
   const handlePickFile = async () => {
     try {
       const res = await DocumentPicker.getDocumentAsync({
-        type: ['text/csv', 'application/json', 'text/plain'],
+        type: ['text/csv', 'text/plain', 'application/vnd.ms-excel'],
         copyToCacheDirectory: true,
       });
       if (!res.canceled && res.assets?.[0]) {
-        const content = await FileSystem.readAsStringAsync(res.assets[0].uri);
-        setRawText(content);
-        const rows = bulkImportService.parseImportContent(content, existingCases);
-        setPreviewRows(rows);
-        setImportSummary(null);
+        const asset = res.assets[0];
+        if (asset.size && asset.size > 2 * 1024 * 1024) {
+          Alert.alert('File Too Large', 'Maximum CSV file size is 2 MB.');
+          return;
+        }
+        const text = await FileSystem.readAsStringAsync(asset.uri);
+        setFileName(asset.name || 'import.csv');
+        setRawCsv(text);
+        setJob(null);
       }
     } catch (err) {
       Alert.alert(
@@ -87,73 +132,118 @@ export default function ImportCasesScreen() {
     }
   };
 
-  const handleParseText = () => {
-    try {
-      const rows = bulkImportService.parseImportContent(rawText, existingCases);
-      if (rows.length === 0) {
-        Alert.alert(
-          'No Records Found',
-          'Provide CSV (with headers) or JSON array of cases.'
-        );
-        return;
-      }
-      setPreviewRows(rows);
-      setImportSummary(null);
-    } catch (err) {
-      Alert.alert(
-        'Parse Error',
-        err instanceof Error ? err.message : 'Invalid CSV/JSON format.'
-      );
-    }
-  };
-
-  const validRows = previewRows.filter(
-    (r) => r.errors.length === 0 && !r.isDuplicate
-  );
-
-  const handleConfirmImport = async () => {
-    if (validRows.length === 0) {
-      Alert.alert('Nothing to Import', 'No valid non-duplicate rows ready.');
+  const handleValidate = async () => {
+    const rows = parseCsvRows(rawCsv, method);
+    if (rows.length === 0) {
+      Alert.alert('Invalid CSV', 'Provide a CSV header row and at least 1 data row.');
       return;
     }
-    setImporting(true);
-    let imported = 0;
+    setCreating(true);
     try {
-      for (const row of validRows) {
-        await casesService.createCase({
-          number: row.number,
-          title: row.title,
-          type: row.type,
-          court: row.court,
-          judge: row.judge,
-          judgeInit: row.judge.charAt(0).toUpperCase() || 'J',
-          hearing: row.hearing || 'None',
-          priority: row.priority || 'Regular',
-          urgent: row.priority === 'Urgent',
-          cnrNumber: row.cnrNumber,
-          source: 'bulk_import',
-          parties: {
-            petitioner: row.petitioner || 'Petitioner',
-            respondent: row.respondent || 'Respondent',
-          },
-        });
-        imported += 1;
-      }
-      queryClient.invalidateQueries({ queryKey: ['cases'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
-      setImportSummary({
-        imported,
-        skipped: previewRows.length - imported,
+      const created = await caseImportService.createBulkImportJob({
+        fileName,
+        importMethod: method,
+        rows,
       });
+      setJob(created);
+      setSelectedIds(
+        new Set(
+          created.rows
+            .filter((r) => r.validationStatus === 'valid')
+            .map((r) => r.rowId)
+        )
+      );
     } catch (err) {
       Alert.alert(
-        'Import Interrupted',
-        err instanceof Error ? err.message : 'Failed during batch import.'
+        'Validation Error',
+        err instanceof Error ? err.message : 'Could not create bulk import job.'
       );
     } finally {
-      setImporting(false);
+      setCreating(false);
     }
   };
+
+  const handleStartImport = () => {
+    if (!job) return;
+    const count = selectedIds.size;
+    if (count === 0) {
+      Alert.alert('No Rows Selected', 'Select at least one valid row to import.');
+      return;
+    }
+    Alert.alert(
+      'Confirm Metered Provider Lookups',
+      `This will perform up to ${count} eCourtsIndia API lookups (which may consume provider credits). Proceed?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: `Import ${count} Cases`,
+          onPress: async () => {
+            setProcessing(true);
+            setJob((prev) => (prev ? { ...prev, status: 'processing' } : prev));
+            try {
+              await caseImportService.processBulkImportJob(
+                job.jobId,
+                Array.from(selectedIds)
+              );
+              const refreshed = await caseImportService.getBulkImportJob(job.jobId);
+              setJob(refreshed);
+              queryClient.invalidateQueries({ queryKey: ['cases'] });
+              queryClient.invalidateQueries({ queryKey: ['dashboard-metrics'] });
+            } catch (err) {
+              Alert.alert(
+                'Import Error',
+                err instanceof Error ? err.message : 'Bulk import failed.'
+              );
+            } finally {
+              setProcessing(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleDownloadErrorReport = async () => {
+    if (!job) return;
+    const failed = job.rows.filter(
+      (r) =>
+        r.validationStatus === 'invalid' ||
+        r.validationStatus === 'duplicate' ||
+        r.importStatus === 'failed'
+    );
+    const html = reportsService.buildHtmlDocument(
+      'Bulk Import Error Report',
+      `Job ${job.jobId} (${job.fileName})`,
+      failed.map((r) => [
+        String(r.rowNumber),
+        r.inputRef,
+        r.validationStatus,
+        r.importStatus,
+        r.reason || '—',
+      ]),
+      ['Row #', 'Input Ref', 'Validation', 'Import', 'Reason']
+    );
+    await reportsService.shareHtmlReport(`import_errors_${job.jobId}.html`, html);
+  };
+
+  const filteredRows = useMemo(() => {
+    if (!job) return [];
+    return job.rows.filter((r) => {
+      if (filter === 'all') return true;
+      if (filter === 'valid') return r.validationStatus === 'valid';
+      if (filter === 'invalid') return r.validationStatus === 'invalid';
+      if (filter === 'duplicate') return r.validationStatus === 'duplicate';
+      if (filter === 'already_exists') {
+        return (
+          r.validationStatus === 'already_exists' ||
+          r.importStatus === 'already_exists'
+        );
+      }
+      if (filter === 'failed') return r.importStatus === 'failed';
+      if (filter === 'ready') return r.importStatus === 'ready';
+      return true;
+    });
+  }, [job, filter]);
 
   return (
     <ScreenContainer scrollable withTopInset>
@@ -162,175 +252,232 @@ export default function ImportCasesScreen() {
           <ChevronLeft size={20} color={colors.textPrimary} />
         </TouchableOpacity>
         <View style={styles.topTitleCol}>
-          <Text style={styles.topKicker}>ECOURTS & BATCH</Text>
-          <Text style={styles.topTitle}>Import Cases</Text>
+          <Text style={styles.topKicker}>ECOURTSINDIA BATCH</Text>
+          <Text style={styles.topTitle}>Bulk Case Import</Text>
         </View>
         <View style={{ width: 40 }} />
       </View>
 
+      {/* Method Selector */}
       <View style={styles.segmentTrack}>
         <TouchableOpacity
-          onPress={() => setMode('ecourts')}
-          style={[styles.segBtn, mode === 'ecourts' && styles.segBtnActive]}
+          onPress={() => {
+            setMethod('cnr');
+            setJob(null);
+          }}
+          style={[styles.segBtn, method === 'cnr' && styles.segBtnActive]}
         >
-          <Text style={[styles.segText, mode === 'ecourts' && styles.segTextActive]}>
-            eCourts CNR Lookup
+          <Text style={[styles.segText, method === 'cnr' && styles.segTextActive]}>
+            Method A: CNR CSV
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
-          onPress={() => setMode('bulk')}
-          style={[styles.segBtn, mode === 'bulk' && styles.segBtnActive]}
+          onPress={() => {
+            setMethod('case_number');
+            setJob(null);
+          }}
+          style={[styles.segBtn, method === 'case_number' && styles.segBtnActive]}
         >
-          <Text style={[styles.segText, mode === 'bulk' && styles.segTextActive]}>
-            Bulk CSV / JSON
+          <Text
+            style={[styles.segText, method === 'case_number' && styles.segTextActive]}
+          >
+            Method B: Case No. CSV
           </Text>
         </TouchableOpacity>
       </View>
 
-      {mode === 'ecourts' ? (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>CNR Case Lookup</Text>
-          <Text style={styles.cardSub}>
-            Enter a 16-character Indian eCourts CNR number. Live government API
-            sync requires an authorized endpoint; no data is scraped or
-            fabricated.
-          </Text>
-          <Input
-            label="16-Character CNR Number"
-            placeholder="e.g. MHAU010012342026"
-            autoCapitalize="characters"
-            value={cnrInput}
-            onChangeText={setCnrInput}
-            leftIcon={<Search size={16} color={colors.textTertiary} />}
+      {/* Upload & Sample Card */}
+      <View style={styles.card}>
+        <View style={styles.btnRow}>
+          <Button
+            title="Upload CSV"
+            variant="outline"
+            style={{ flex: 1 }}
+            leftIcon={<UploadCloud size={15} color={colors.primaryDark} />}
+            onPress={handlePickFile}
           />
           <Button
-            title={lookupLoading ? 'Checking...' : 'Check eCourts Status'}
-            isLoading={lookupLoading}
-            onPress={handleCnrLookup}
+            title="Sample CSV"
+            variant="ghost"
+            onPress={() => {
+              setRawCsv(method === 'cnr' ? SAMPLE_CNR_CSV : SAMPLE_CASE_CSV);
+              setFileName(method === 'cnr' ? 'sample_cnr.csv' : 'sample_cases.csv');
+              setJob(null);
+            }}
           />
-
-          {lookupResult && (
-            <View style={styles.resultBox}>
-              <Text style={styles.resultStatus}>
-                {lookupResult.source} · {lookupResult.status.toUpperCase()}
-              </Text>
-              <Text style={styles.resultMsg}>{lookupResult.message}</Text>
-              <Button
-                title="Add Case Manually Instead"
-                variant="outline"
-                size="sm"
-                onPress={() => router.push('/(app)/cases/new')}
-              />
-            </View>
-          )}
         </View>
-      ) : (
-        <View style={{ gap: spacing.md }}>
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Upload CSV / JSON File</Text>
-            <Text style={styles.cardSub}>
-              Records are validated and checked for duplicates before saving to
-              Firestore.
-            </Text>
 
-            <View style={styles.btnRow}>
-              <Button
-                title="Pick CSV / JSON"
-                variant="outline"
-                style={{ flex: 1 }}
-                leftIcon={<UploadCloud size={15} color={colors.primaryDark} />}
-                onPress={handlePickFile}
-              />
-              <Button
-                title="Load Sample"
-                variant="ghost"
-                onPress={() => {
-                  setRawText(SAMPLE_CSV);
-                  setPreviewRows(
-                    bulkImportService.parseImportContent(SAMPLE_CSV, existingCases)
-                  );
-                  setImportSummary(null);
-                }}
-              />
-            </View>
+        <TextInput
+          value={rawCsv}
+          onChangeText={setRawCsv}
+          multiline
+          placeholder={
+            method === 'cnr'
+              ? 'cnr\nDLHC010001232024'
+              : 'state,district,court,case_type,case_number,filing_year'
+          }
+          placeholderTextColor={colors.textTertiary}
+          style={styles.csvInput}
+          textAlignVertical="top"
+        />
 
-            <TextInput
-              value={rawText}
-              onChangeText={setRawText}
-              multiline
-              placeholder="Or paste CSV / JSON case records here..."
-              placeholderTextColor={colors.textTertiary}
-              style={styles.csvInput}
-              textAlignVertical="top"
-            />
-            <Button
-              title="Validate & Preview"
-              variant="secondary"
-              onPress={handleParseText}
-            />
+        <Button
+          title={creating ? 'Validating & Checking Duplicates...' : 'Validate File'}
+          isLoading={creating}
+          onPress={handleValidate}
+        />
+      </View>
+
+      {job && (
+        <View style={styles.card}>
+          <View style={styles.summaryGrid}>
+            <Stat label="Total" value={job.totalRows} />
+            <Stat label="Valid" value={job.validRows} />
+            <Stat label="Invalid" value={job.invalidRows} />
+            <Stat label="Dup/Exist" value={job.duplicateRows + job.existingRows} />
+            <Stat label="Imported" value={job.successfulRows} />
+            <Stat label="Failed" value={job.failedRows} />
           </View>
 
-          {previewRows.length > 0 && (
-            <View style={styles.card}>
-              <View style={styles.previewHead}>
-                <FileSpreadsheet size={16} color={colors.primaryDark} />
-                <Text style={styles.cardTitle}>
-                  Preview ({validRows.length}/{previewRows.length} ready)
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 6, marginVertical: spacing.xs }}
+          >
+            {(
+              [
+                'all',
+                'valid',
+                'ready',
+                'invalid',
+                'duplicate',
+                'already_exists',
+                'failed',
+              ] as RowFilter[]
+            ).map((f) => (
+              <TouchableOpacity
+                key={f}
+                onPress={() => setFilter(f)}
+                style={[styles.filterPill, filter === f && styles.filterPillOn]}
+              >
+                <Text
+                  style={[
+                    styles.filterTxt,
+                    filter === f && styles.filterTxtOn,
+                  ]}
+                >
+                  {f.replace('_', ' ').toUpperCase()}
                 </Text>
-              </View>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
 
-              <ScrollView style={{ maxHeight: 260 }}>
-                {previewRows.map((row) => {
-                  const invalid = row.errors.length > 0 || row.isDuplicate;
-                  return (
-                    <View key={row.rowNumber} style={styles.previewRow}>
-                      {invalid ? (
-                        <AlertCircle size={16} color={colors.danger} />
-                      ) : (
-                        <CheckCircle2 size={16} color={colors.successForeground} />
-                      )}
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.previewTitle}>
-                          #{row.rowNumber} {row.number || 'Missing No.'} —{' '}
-                          {row.title || 'Missing Title'}
-                        </Text>
-                        <Text style={styles.previewSub}>
-                          {row.isDuplicate
-                            ? 'Duplicate case number skipped'
-                            : row.errors.length > 0
-                            ? row.errors.join(', ')
-                            : `${row.court} · ${row.hearing || 'No date'}`}
-                        </Text>
-                      </View>
-                    </View>
-                  );
-                })}
-              </ScrollView>
+          <ScrollView style={{ maxHeight: 280 }}>
+            {filteredRows.map((row: BulkImportJobRow) => {
+              const checked = selectedIds.has(row.rowId);
+              const isValid = row.validationStatus === 'valid';
+              return (
+                <TouchableOpacity
+                  key={row.rowId}
+                  disabled={!isValid || processing}
+                  onPress={() => {
+                    setSelectedIds((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(row.rowId)) next.delete(row.rowId);
+                      else next.add(row.rowId);
+                      return next;
+                    });
+                  }}
+                  style={styles.rowItem}
+                >
+                  {row.importStatus === 'imported' ? (
+                    <CheckCircle2 size={16} color={colors.successForeground} />
+                  ) : !isValid || row.importStatus === 'failed' ? (
+                    <AlertCircle size={16} color={colors.danger} />
+                  ) : (
+                    <View
+                      style={[styles.checkbox, checked && styles.checkboxOn]}
+                    />
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowTitle}>
+                      #{row.rowNumber} · {row.caseNumber || row.inputRef}
+                    </Text>
+                    <Text style={styles.rowSub}>
+                      {row.validationStatus.toUpperCase()} · {row.importStatus.toUpperCase()}
+                      {row.reason ? ` — ${row.reason}` : ''}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
 
+          <View style={styles.actionsCol}>
+            <Button
+              title={
+                processing
+                  ? `Processing (${job.processedRows}/${job.validRows})...`
+                  : `Import Selected (${selectedIds.size})`
+              }
+              isLoading={processing}
+              disabled={processing || selectedIds.size === 0}
+              onPress={handleStartImport}
+            />
+
+            {job.failedRows > 0 && !processing && (
               <Button
-                title={
-                  importing
-                    ? 'Importing...'
-                    : `Confirm Import (${validRows.length} Cases)`
-                }
-                isLoading={importing}
-                disabled={validRows.length === 0 || importing}
-                onPress={handleConfirmImport}
+                title={`Retry Failed (${job.failedRows})`}
+                variant="outline"
+                leftIcon={<RefreshCw size={14} color={colors.primaryDark} />}
+                onPress={async () => {
+                  setProcessing(true);
+                  try {
+                    await caseImportService.retryBulkImportFailures(job.jobId);
+                    const refreshed = await caseImportService.getBulkImportJob(
+                      job.jobId
+                    );
+                    setJob(refreshed);
+                  } finally {
+                    setProcessing(false);
+                  }
+                }}
               />
-            </View>
-          )}
+            )}
 
-          {importSummary && (
-            <View style={styles.summaryBox}>
-              <Text style={styles.summaryText}>
-                Import Complete: {importSummary.imported} cases added,{' '}
-                {importSummary.skipped} skipped.
-              </Text>
-            </View>
-          )}
+            {processing && (
+              <Button
+                title="Cancel Job"
+                variant="destructive"
+                leftIcon={<XCircle size={14} color="#FFFFFF" />}
+                onPress={async () => {
+                  await caseImportService.cancelBulkImportJob(job.jobId);
+                  setProcessing(false);
+                }}
+              />
+            )}
+
+            {(job.invalidRows > 0 || job.failedRows > 0) && (
+              <Button
+                title="Download Error Report"
+                variant="ghost"
+                leftIcon={<Download size={14} color={colors.primaryDark} />}
+                onPress={handleDownloadErrorReport}
+              />
+            )}
+          </View>
         </View>
       )}
     </ScreenContainer>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <View style={styles.statCell}>
+      <Text style={styles.statVal}>{value}</Text>
+      <Text style={styles.statLbl}>{label}</Text>
+    </View>
   );
 }
 
@@ -379,7 +526,7 @@ const styles = StyleSheet.create({
   },
   segBtnActive: { backgroundColor: colors.primaryDark },
   segText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontFamily: typography.fontMedium,
     color: colors.textSecondary,
   },
@@ -394,40 +541,12 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: spacing.md,
     gap: spacing.sm,
+    marginBottom: spacing.md,
     ...shadows.sm,
-  },
-  cardTitle: {
-    fontSize: 15.5,
-    fontFamily: typography.fontBold,
-    color: colors.textPrimary,
-  },
-  cardSub: {
-    fontSize: 12,
-    lineHeight: 17,
-    fontFamily: typography.fontRegular,
-    color: colors.textSecondary,
-  },
-  resultBox: {
-    backgroundColor: colors.lavenderSoft,
-    borderRadius: radii.md,
-    padding: spacing.md,
-    gap: 8,
-    marginTop: spacing.xs,
-  },
-  resultStatus: {
-    fontSize: 10.5,
-    fontFamily: typography.fontBold,
-    color: colors.primaryDark,
-  },
-  resultMsg: {
-    fontSize: 12.5,
-    lineHeight: 18,
-    fontFamily: typography.fontRegular,
-    color: colors.textPrimary,
   },
   btnRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   csvInput: {
-    minHeight: 110,
+    minHeight: 100,
     backgroundColor: colors.surfaceSecondary,
     borderRadius: radii.md,
     borderWidth: 1,
@@ -436,35 +555,50 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.textPrimary,
   },
-  previewHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  previewRow: {
+  summaryGrid: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
+    flexWrap: 'wrap',
+    backgroundColor: colors.surfaceSecondary,
+    borderRadius: radii.md,
+    padding: spacing.xs,
+  },
+  statCell: { width: '33.33%', alignItems: 'center', paddingVertical: 6 },
+  statVal: {
+    fontSize: 16,
+    fontFamily: typography.fontBold,
+    color: colors.primaryDark,
+  },
+  statLbl: { fontSize: 10, color: colors.textSecondary },
+  filterPill: {
+    paddingHorizontal: 10,
+    height: 28,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceSecondary,
+    justifyContent: 'center',
+  },
+  filterPillOn: { backgroundColor: colors.primaryDark },
+  filterTxt: { fontSize: 10, fontFamily: typography.fontBold, color: colors.textSecondary },
+  filterTxtOn: { color: '#FFFFFF' },
+  rowItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: colors.divider,
   },
-  previewTitle: {
-    fontSize: 13,
-    fontFamily: typography.fontSemiBold,
-    color: colors.textPrimary,
+  checkbox: {
+    width: 16,
+    height: 16,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: colors.border,
   },
-  previewSub: {
-    fontSize: 11.5,
-    fontFamily: typography.fontRegular,
-    color: colors.textSecondary,
+  checkboxOn: {
+    backgroundColor: colors.primaryDark,
+    borderColor: colors.primaryDark,
   },
-  summaryBox: {
-    backgroundColor: colors.successLight,
-    borderWidth: 1,
-    borderColor: colors.successBorder,
-    borderRadius: radii.md,
-    padding: spacing.md,
-  },
-  summaryText: {
-    fontSize: 13,
-    fontFamily: typography.fontBold,
-    color: colors.successForeground,
-  },
+  rowTitle: { fontSize: 12.5, fontFamily: typography.fontSemiBold, color: colors.textPrimary },
+  rowSub: { fontSize: 11, color: colors.textSecondary },
+  actionsCol: { gap: spacing.xs, marginTop: spacing.xs },
 });

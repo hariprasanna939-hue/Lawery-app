@@ -1,6 +1,23 @@
 import * as admin from "firebase-admin";
 import { onRequest } from "firebase-functions/v2/https";
-import { ALL_WHATSAPP_SECRETS } from "./config/secrets";
+import { ALL_WHATSAPP_SECRETS, ECI_API_KEY } from "./config/secrets";
+import { EciApiError } from "./integrations/ecourts/ecourtsClient";
+import {
+  fetchCaseByCnr,
+  fetchCourtReferenceData,
+  queueCaseRefresh,
+  searchCasesV2,
+} from "./integrations/ecourts/ecourtsEndpoints";
+import {
+  findExistingCaseByCnr,
+  saveImportedCaseTransactional,
+} from "./modules/caseImport/importRepository";
+import {
+  cancelBulkImportJob,
+  createBulkImportJob,
+  getBulkImportJob,
+  processBulkImportJob,
+} from "./modules/caseImport/bulkImportWorker";
 import {
   handleWebhookVerification,
   handleWebhookEvent,
@@ -152,6 +169,261 @@ export const getWhatsAppDeliveryStatus = onRequest(
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Internal error";
       res.status(500).json({ error: msg });
+    }
+  }
+);
+
+// ===============================================================
+// eCourtsIndia Partner API & Case Import Endpoints (Authenticated)
+// ===============================================================
+
+function handleEciError(res: { status: (code: number) => { json: (body: unknown) => void } }, err: unknown) {
+  if (err instanceof EciApiError) {
+    res.status(err.statusCode).json({
+      error: err.message,
+      requestId: err.requestId,
+    });
+    return;
+  }
+  res.status(500).json({
+    error: err instanceof Error ? err.message : "Internal case-import error",
+  });
+}
+
+export const eciGetCourtReferenceData = onRequest(
+  { secrets: [ECI_API_KEY], cors: true },
+  async (req, res) => {
+    const caller = await verifyFirebaseCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const level = ((req.query.level as string) || (req.body?.level as string) || "states") as
+        | "states"
+        | "districts"
+        | "courts"
+        | "case_types";
+      const stateCode = (req.query.stateCode as string) || (req.body?.stateCode as string);
+      const districtCode = (req.query.districtCode as string) || (req.body?.districtCode as string);
+      const options = await fetchCourtReferenceData({ level, stateCode, districtCode });
+      res.status(200).json({ options });
+    } catch (err) {
+      handleEciError(res, err);
+    }
+  }
+);
+
+export const eciSearchCases = onRequest(
+  { secrets: [ECI_API_KEY], cors: true },
+  async (req, res) => {
+    const caller = await verifyFirebaseCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const body = (req.body || {}) as Record<string, string | number | undefined>;
+      const data = await searchCasesV2({
+        stateCode: body.stateCode as string | undefined,
+        districtCode: body.districtCode as string | undefined,
+        courtCode: body.courtCode as string | undefined,
+        caseType: body.caseType as string | undefined,
+        caseNumber: body.caseNumber as string | undefined,
+        filingYear: body.filingYear as string | undefined,
+        query: body.query as string | undefined,
+        pageSize: body.pageSize ? Number(body.pageSize) : 20,
+        page: body.page ? Number(body.page) : 1,
+      });
+      res.status(200).json(data);
+    } catch (err) {
+      handleEciError(res, err);
+    }
+  }
+);
+
+export const eciGetCaseByCnr = onRequest(
+  { secrets: [ECI_API_KEY], cors: true },
+  async (req, res) => {
+    const caller = await verifyFirebaseCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const cnr = String((req.query.cnr as string) || (req.body?.cnr as string) || "");
+      const [caseData, existing] = await Promise.all([
+        fetchCaseByCnr(cnr),
+        findExistingCaseByCnr(caller.uid, cnr),
+      ]);
+      res.status(200).json({
+        caseData,
+        existingCase: existing,
+      });
+    } catch (err) {
+      handleEciError(res, err);
+    }
+  }
+);
+
+export const eciImportCase = onRequest(
+  { secrets: [ECI_API_KEY], cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method Not Allowed" });
+      return;
+    }
+    const caller = await verifyFirebaseCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const { cnr, caseData, overrides } = (req.body || {}) as {
+        cnr?: string;
+        caseData?: Parameters<typeof saveImportedCaseTransactional>[1];
+        overrides?: Parameters<typeof saveImportedCaseTransactional>[2];
+      };
+      const normalized = caseData || (cnr ? await fetchCaseByCnr(cnr) : null);
+      if (!normalized) {
+        res.status(400).json({ error: "Missing cnr or normalized caseData" });
+        return;
+      }
+      const saved = await saveImportedCaseTransactional(caller.uid, normalized, overrides);
+      res.status(200).json(saved);
+    } catch (err) {
+      handleEciError(res, err);
+    }
+  }
+);
+
+export const eciRefreshCase = onRequest(
+  { secrets: [ECI_API_KEY], cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method Not Allowed" });
+      return;
+    }
+    const caller = await verifyFirebaseCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const cnr = String(req.body?.cnr || "");
+      const result = await queueCaseRefresh(cnr);
+      res.status(202).json(result);
+    } catch (err) {
+      handleEciError(res, err);
+    }
+  }
+);
+
+export const eciCreateBulkImportJob = onRequest(
+  { cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method Not Allowed" });
+      return;
+    }
+    const caller = await verifyFirebaseCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const job = await createBulkImportJob(caller.uid, req.body);
+      res.status(201).json(job);
+    } catch (err) {
+      handleEciError(res, err);
+    }
+  }
+);
+
+export const eciGetBulkImportJob = onRequest(
+  { cors: true },
+  async (req, res) => {
+    const caller = await verifyFirebaseCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const jobId = String((req.query.jobId as string) || (req.body?.jobId as string) || "");
+      const job = await getBulkImportJob(caller.uid, jobId);
+      res.status(200).json(job);
+    } catch (err) {
+      handleEciError(res, err);
+    }
+  }
+);
+
+export const eciProcessBulkImportJob = onRequest(
+  { secrets: [ECI_API_KEY], cors: true, timeoutSeconds: 300 },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method Not Allowed" });
+      return;
+    }
+    const caller = await verifyFirebaseCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const { jobId, selectedRowIds } = req.body || {};
+      const result = await processBulkImportJob(caller.uid, String(jobId), {
+        selectedRowIds,
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      handleEciError(res, err);
+    }
+  }
+);
+
+export const eciRetryBulkImportFailures = onRequest(
+  { secrets: [ECI_API_KEY], cors: true, timeoutSeconds: 300 },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method Not Allowed" });
+      return;
+    }
+    const caller = await verifyFirebaseCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const { jobId } = req.body || {};
+      const result = await processBulkImportJob(caller.uid, String(jobId), {
+        retryFailedOnly: true,
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      handleEciError(res, err);
+    }
+  }
+);
+
+export const eciCancelBulkImportJob = onRequest(
+  { cors: true },
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ error: "Method Not Allowed" });
+      return;
+    }
+    const caller = await verifyFirebaseCaller(req);
+    if (!caller) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    try {
+      const { jobId } = req.body || {};
+      const result = await cancelBulkImportJob(caller.uid, String(jobId));
+      res.status(200).json(result);
+    } catch (err) {
+      handleEciError(res, err);
     }
   }
 );

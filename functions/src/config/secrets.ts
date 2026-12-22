@@ -4,6 +4,10 @@ export const WHATSAPP_ACCESS_TOKEN = defineSecret("WHATSAPP_ACCESS_TOKEN");
 export const WHATSAPP_PHONE_NUMBER_ID = defineSecret("WHATSAPP_PHONE_NUMBER_ID");
 export const WHATSAPP_VERIFY_TOKEN = defineSecret("WHATSAPP_VERIFY_TOKEN");
 export const WHATSAPP_APP_SECRET = defineSecret("WHATSAPP_APP_SECRET");
+export const ECI_API_KEY = defineSecret("ECI_API_KEY");
+
+export const ECI_API_BASE_URL =
+  process.env.ECI_API_BASE_URL || "https://webapi.ecourtsindia.com";
 
 export const ALL_WHATSAPP_SECRETS = [
   WHATSAPP_ACCESS_TOKEN,

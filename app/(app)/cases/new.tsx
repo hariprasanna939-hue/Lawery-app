@@ -9,11 +9,13 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { X, Check, Bell } from 'lucide-react-native';
+import { X, Check, Bell, FileText, Hash, Search, UploadCloud } from 'lucide-react-native';
 import { ScreenContainer } from '@/components/layout/ScreenContainer';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { ClientSelector } from '@/components/ui/ClientSelector';
+import { CnrImportPanel } from '@/features/caseImport/components/CnrImportPanel';
+import { CaseNumberImportPanel } from '@/features/caseImport/components/CaseNumberImportPanel';
 import { casesService } from '@/services/cases.service';
 import { hearingRemindersService } from '@/services/hearingReminders.service';
 import { auth } from '@/services/firebase';
@@ -25,6 +27,7 @@ export default function NewCaseModal() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { session } = useAuth();
+  const [entryMode, setEntryMode] = useState<'manual' | 'cnr' | 'case_number'>('manual');
   const [step, setStep] = useState(1);
 
   // Form states
@@ -175,6 +178,57 @@ export default function NewCaseModal() {
         </TouchableOpacity>
       </View>
 
+      {/* 4-Option Case Entry Mode Selector */}
+      <View style={styles.modeGrid}>
+        <TouchableOpacity
+          onPress={() => setEntryMode('manual')}
+          style={[styles.modeBtn, entryMode === 'manual' && styles.modeBtnActive]}
+        >
+          <FileText size={15} color={entryMode === 'manual' ? '#FFFFFF' : colors.primaryDark} />
+          <Text style={[styles.modeTxt, entryMode === 'manual' && styles.modeTxtActive]}>
+            Enter Manually
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => setEntryMode('cnr')}
+          style={[styles.modeBtn, entryMode === 'cnr' && styles.modeBtnActive]}
+        >
+          <Hash size={15} color={entryMode === 'cnr' ? '#FFFFFF' : colors.primaryDark} />
+          <Text style={[styles.modeTxt, entryMode === 'cnr' && styles.modeTxtActive]}>
+            Import by CNR
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => setEntryMode('case_number')}
+          style={[styles.modeBtn, entryMode === 'case_number' && styles.modeBtnActive]}
+        >
+          <Search size={15} color={entryMode === 'case_number' ? '#FFFFFF' : colors.primaryDark} />
+          <Text style={[styles.modeTxt, entryMode === 'case_number' && styles.modeTxtActive]}>
+            Case Number
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => router.push('/(app)/import-cases')}
+          style={styles.modeBtn}
+        >
+          <UploadCloud size={15} color={colors.primaryDark} />
+          <Text style={styles.modeTxt}>Bulk Import</Text>
+        </TouchableOpacity>
+      </View>
+
+      {entryMode === 'cnr' && (
+        <CnrImportPanel onCancel={() => setEntryMode('manual')} />
+      )}
+
+      {entryMode === 'case_number' && (
+        <CaseNumberImportPanel onCancel={() => setEntryMode('manual')} />
+      )}
+
+      {entryMode === 'manual' && (
+      <>
       {/* Stepper Progress */}
       <View style={styles.stepperContainer}>
         {steps.map((s, idx) => (
@@ -369,6 +423,8 @@ export default function NewCaseModal() {
           onPress={handleNext}
         />
       </View>
+      </>
+      )}
     </ScreenContainer>
   );
 }
@@ -510,5 +566,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginTop: spacing.lg,
     paddingBottom: spacing.xxl,
+  },
+  modeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: spacing.md,
+  },
+  modeBtn: {
+    width: '48.5%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    borderRadius: radii.md,
+    backgroundColor: colors.lavenderSoft,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  modeBtnActive: {
+    backgroundColor: colors.primaryDark,
+    borderColor: colors.primaryDark,
+  },
+  modeTxt: {
+    fontSize: 12,
+    fontFamily: typography.fontSemiBold,
+    color: colors.primaryDark,
+  },
+  modeTxtActive: {
+    color: '#FFFFFF',
   },
 });
