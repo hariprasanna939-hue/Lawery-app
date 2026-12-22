@@ -49,10 +49,40 @@ async function callBackend<T>(
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
 
-  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  const rawText = await res.text().catch(() => '');
+  let data: Record<string, unknown> = {};
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      data = {};
+    }
+  }
+
   if (!res.ok) {
+    const serverMsg = typeof data.error === 'string' ? data.error : '';
+    if (res.status === 404 && !serverMsg) {
+      throw new Error(
+        `Backend function "${functionName}" is not deployed yet (HTTP 404). Deploy Firebase Cloud Functions or point EXPO_PUBLIC_FUNCTIONS_BASE_URL to your Firebase Functions Emulator.`
+      );
+    }
+    if (res.status === 400) {
+      throw new Error(serverMsg || 'Invalid search parameters (HTTP 400).');
+    }
+    if (res.status === 401) {
+      throw new Error(serverMsg || 'Authentication required or session expired (HTTP 401).');
+    }
+    if (res.status === 403) {
+      throw new Error(serverMsg || 'Provider permission or subscription issue (HTTP 403).');
+    }
+    if (res.status === 408 || res.status === 504) {
+      throw new Error(serverMsg || 'Court-data request timed out. Please try again.');
+    }
+    if (res.status === 429) {
+      throw new Error(serverMsg || 'Rate limit exceeded. Please wait a moment and retry.');
+    }
     throw new Error(
-      String(data.error || `Court-data service error (HTTP ${res.status}).`)
+      serverMsg || `Court-data service error (HTTP ${res.status}).`
     );
   }
   return data as T;

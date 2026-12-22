@@ -58,15 +58,22 @@ export async function searchCasesV2(params: {
   requestId: string | null;
   total: number;
 }> {
+  const rawCaseNo = params.caseNumber?.trim();
+  const rawYear = params.filingYear?.trim();
+  const formattedCaseNumbers =
+    rawCaseNo && rawYear && !rawCaseNo.includes("/")
+      ? `${rawCaseNo}/${rawYear}`
+      : rawCaseNo;
+
   const queryParams: Record<string, string | number | undefined> = {
-    stateCode: params.stateCode,
-    districtCode: params.districtCode,
-    courtCode: params.courtCode,
-    caseType: params.caseType,
-    caseNumber: params.caseNumber,
-    year: params.filingYear,
+    stateCodes: params.stateCode,
+    districtCodes: params.districtCode,
+    courtCodes: params.courtCode,
+    caseTypes: params.caseType,
+    caseNumbers: formattedCaseNumbers,
+    filingYears: rawYear,
     query: params.query,
-    pageSize: Math.min(50, Math.max(1, params.pageSize ?? 20)),
+    pageSize: Math.min(200, Math.max(1, params.pageSize ?? 20)),
     page: Math.max(1, params.page ?? 1),
   };
 

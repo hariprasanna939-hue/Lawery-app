@@ -104,8 +104,15 @@ export function CaseNumberImportPanel({ onCancel }: { onCancel: () => void }) {
   }, [stateCode, districtCode]);
 
   const handleSearch = async () => {
-    if (!caseNumber.trim() || !filingYear.trim()) {
-      Alert.alert('Required Fields', 'Enter case number and filing year.');
+    if (searching) return;
+    const trimmedCaseNo = caseNumber.trim();
+    const trimmedYear = filingYear.trim();
+    if (!trimmedCaseNo) {
+      Alert.alert('Invalid Case Number', 'Please enter a valid case number.');
+      return;
+    }
+    if (!/^\d{4}$/.test(trimmedYear) || Number(trimmedYear) < 1950 || Number(trimmedYear) > 2030) {
+      Alert.alert('Invalid Filing Year', 'Please enter a valid 4-digit filing year (e.g. 2024).');
       return;
     }
     setSearching(true);

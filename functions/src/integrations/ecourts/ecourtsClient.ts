@@ -96,13 +96,22 @@ export async function eciRequest<T>(
 
       if (!response.ok) {
         const retryable = response.status === 429 || response.status >= 500;
+        console.warn(
+          `[eCourtsIndia API] ${method} ${path} status=${response.status} requestId=${requestId || "none"}`
+        );
         const safeMsg =
-          response.status === 401 || response.status === 403
+          response.status === 400
+            ? "Invalid search parameters sent to court-data provider."
+            : response.status === 401
             ? "Court-data provider authentication failed."
+            : response.status === 403
+            ? "Court-data provider permission or subscription issue."
             : response.status === 404
-            ? "Case record not found in court-data index."
+            ? "No matching resource found in court-data index."
+            : response.status === 408
+            ? "Court-data provider request timed out."
             : response.status === 429
-            ? "Court-data provider rate limit reached. Please retry shortly."
+            ? "Court-data provider rate limit exceeded. Please retry shortly."
             : `Court-data provider returned HTTP ${response.status}.`;
 
         const err = new EciApiError(safeMsg, response.status, requestId, retryable);
